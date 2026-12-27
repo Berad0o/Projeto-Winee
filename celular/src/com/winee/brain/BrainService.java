@@ -1,0 +1,721 @@
+package com.winee.brain;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.media.MediaRecorder;
+import android.net.wifi.WifiManager;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayDeque;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+
+/** The brain: always on. From "Winee On" to "Winee Off" everything said near it is for Winee. */
+public class BrainService extends Service implements Wake.Listener, Link.Host {
+    enum State { STARTING, MUTED, ELSEWHERE, WAITING, CONNECTING, LISTENING, THINKING, SPEAKING }
+
+    static volatile BrainService current;
+    static volatile Runnable onState;
+    static final String TOGGLE = "com.winee.brain.TOGGLE_MIC";
+
+    private static final int BLOCK = 1600;               // 100 ms
+    // Quiet that closes the connection; the next sentence goes on from there. Gemini drops it at 120 s.
+    private static final long IDLE = 100_000, IDLE_MUTED = 15_000;
+    private static final long TAIL = 800;                // the room still carries our voice
+
+    Store store;
+    Link link;
+    private Tools tools;
+    private Wake wake;
+    private volatile StopWord stopWord;
+    private final Echo echo = new Echo();
+    private volatile boolean flush;                      // what is in the speaker's buffer is not wanted
+    private static final byte[] NOTHING = new byte[0];
+    private volatile boolean generating;                 // more of the current answer is still to arrive
+    private volatile boolean dropping;                   // and it was told to stop: thrown away
+    private volatile boolean forPc;                      // what plays here is the PC's answer
+    private PowerManager.WakeLock cpu;
+    private WifiManager.WifiLock wifi;
+    private volatile boolean running;
+    private volatile State state = State.STARTING;
+    private final ExecutorService work = Executors.newCachedThreadPool();
+    private final ExecutorService remote = Executors.newSingleThreadExecutor();   // our voice to the PC, in order
+
+    // Sound given to the recogniser, the last seconds of it, by sample number.
+    private final ArrayDeque<short[]> ring = new ArrayDeque<>();
+    private volatile long fed, fedAtOn;                  // and where "Winee On" ended: nothing before it is sent
+
+    private final Object session = new Object();
+    private Live live;
+    private volatile long lastActivity;
+    private String resume;                               // goes on from the last conversation
+    private long resumeAt;
+    private final Ears ears = new Ears();
+    private volatile long onAt;                          // when the microphone was turned on
+    private volatile boolean muteNext;                   // she heard "Winee Off" herself: off once she finishes
+    private volatile int toolsOf;                        // which list of tools the conversation was given
+    private volatile boolean told;                       // the PC was asked to stay quiet
+    private volatile long quietUntil;                    // and until when, at least
+    private volatile int toolsRunning;
+    private int modelAt;                                 // the rung of the models list in use
+    private long modelSince;
+    private final StringBuilder heard = new StringBuilder(), said = new StringBuilder();
+
+    private AudioTrack track;
+    private final LinkedBlockingQueue<byte[]> out = new LinkedBlockingQueue<>();
+    private volatile long playEnd;
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        current = this;
+        Alive.beat = android.os.SystemClock.elapsedRealtime();
+        Alive.afterCrash(this);
+        Alive.schedule(this, 5 * 60_000);
+        store = Store.get(this);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("winee", "Winee ligada",
+                NotificationManager.IMPORTANCE_LOW));
+        startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.add("Falta a permissão do microfone.");
+            stopSelf();
+            return;
+        }
+        running = true;
+        cpu = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "winee:brain");
+        cpu.acquire();
+        wifi = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE))
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "winee:link");
+        wifi.acquire();
+        link = new Link(store);
+        link.host = this;
+        link.onPeers = () -> { told = false; if (live == null && state != State.STARTING) set(rest()); changed(); };
+        link.start();
+        store.onChange = () -> {
+            try { link.tellAll(new JSONObject().put("t", "changed")); } catch (Exception ignored) { }
+        };
+        tools = new Tools(this, store, link);
+        new Thread(this::play, "Speaker").start();
+        work.execute(() -> {
+            try {
+                String path = model("modelo"), pt = model("modelo-pt");
+                if (!running) return;
+                wake = new Wake(path, this);
+                stopWord = new StopWord(pt, echo, this::lower, () -> { Log.add("Interrompida por voz."); stopTalking(); });
+                new Thread(this::listen, "Mic").start();
+                set(rest());
+            } catch (Exception e) {
+                Log.add("Não consegui começar: " + e.getMessage());
+            }
+        });
+    }
+
+    @Override public int onStartCommand(Intent i, int flags, int id) {
+        if (i != null && TOGGLE.equals(i.getAction()) && running) pressMic();
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        running = false;
+        current = null;
+        endSession();
+        if (wake != null) wake.stop();
+        if (stopWord != null) stopWord.close();
+        if (link != null) link.stop();
+        if (cpu != null && cpu.isHeld()) cpu.release();
+        if (wifi != null && wifi.isHeld()) wifi.release();
+        work.shutdownNow();
+        remote.shutdownNow();
+        changed();
+        super.onDestroy();
+    }
+
+    State state() { return state; }
+
+    private void set(State s) {
+        if (state == s) return;
+        state = s;
+        getSystemService(NotificationManager.class).notify(1, notification());
+        changed();
+    }
+
+    private void changed() {
+        Runnable r = onState;
+        if (r != null) r.run();
+    }
+
+    private Notification notification() {
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent toggle = PendingIntent.getService(this, 1,
+                new Intent(this, BrainService.class).setAction(TOGGLE), PendingIntent.FLAG_IMMUTABLE);
+        boolean muted = muted();
+        boolean elsewhere = state == State.ELSEWHERE;
+        return new Notification.Builder(this, "winee").setSmallIcon(R.drawable.ic_mic)
+                .setContentTitle("Winee").setContentText(elsewhere ? "Ouvindo só pelo PC." : muted
+                        ? "Microfone desligado. Diga “Winee On”." : "Ouvindo. Diga “Winee Off” para desligar.")
+                .setContentIntent(open).setOngoing(true).setShowWhen(false)
+                .addAction(new Notification.Action.Builder(null, muted ? "Ligar microfone" : "Desligar microfone",
+                        toggle).build()).build();
+    }
+
+    // ── who listens, who speaks ─────────────────────────────────────────────
+
+    @Override public JSONObject route(boolean now) {
+        JSONObject r = new JSONObject();
+        try {
+            r.put("t", "route").put("mic", store.prefs.getString("route_mic", "todos"))
+                    .put("voice", store.prefs.getString("route_voice", "auto")).put("now", now);
+        } catch (org.json.JSONException ignored) { }
+        return r;
+    }
+
+    @Override public void setRoute(String mic, String voice) {
+        boolean mics = mic.matches("pc|cerebro|todos"), voices = voice.matches("pc|cerebro|todos|auto");
+        android.content.SharedPreferences.Editor e = store.prefs.edit();
+        if (mics) e.putString("route_mic", mic);
+        if (voices) e.putString("route_voice", voice);
+        e.apply();
+        if (mics && !mic.equals("pc") && muted()) {
+            onAt = System.currentTimeMillis();
+            store.prefs.edit().putBoolean("muted", false).apply();
+        }
+        if (mics) Log.add("Microfone: " + place(mic) + ".");
+        if (voices) Log.add("Resposta: " + place(voice) + ".");
+        link.tellAll(route(mics));
+        if (live == null) set(rest());
+        changed();
+    }
+
+    static String place(String where) {
+        switch (where) {
+            case "pc": return "PC";
+            case "cerebro": return "Cérebro";
+            case "auto": return "onde ouvir";
+            default: return "Cérebro e PC";
+        }
+    }
+
+    /** Only the PC listens. While it is away this never holds, or nobody would. */
+    boolean elsewhere() {
+        return link.peer("pc") != null && "pc".equals(store.prefs.getString("route_mic", "todos"));
+    }
+
+    private State rest() {
+        return elsewhere() ? State.ELSEWHERE : muted() ? State.MUTED : State.WAITING;
+    }
+
+    /** The PC answers the sentence just heard. When it heard it and does not, it is told to stay quiet. */
+    private boolean pcAnswers() {
+        Link.Peer pc = link.peer("pc");
+        if (pc == null) return false;
+        JSONObject claim = pc.claims();
+        long now = System.currentTimeMillis();
+        boolean theirs = Link.pcTakes(claim, now - onAt);
+        android.util.Log.i("Winee", "frase: " + (theirs ? "PC" : "celular") + " " + claim);
+        if (!theirs && claim != null && claim.optBoolean("on")) hushPc(now + 6000);
+        return theirs;
+    }
+
+    private void hushPc(long until) {
+        quietUntil = Math.max(quietUntil, until);
+        if (!told) { told = true; talking(true); }
+    }
+
+    @Override public void playRemote(byte[] pcm) {
+        forPc = true;
+        playEnd = Math.max(System.currentTimeMillis() + 150, playEnd) + pcm.length / 48;
+        out.add(pcm);
+    }
+
+    @Override public void stopRemote() { silence(); }
+
+    @Override public String command(String name, JSONObject args) {
+        String value = args.optString("value");
+        try {
+            switch (name) {
+                case "volume": return "status=done " + tools.run("volume_celular", new JSONObject().put("percent", value));
+                case "parar": stopTalking(); return "status=done";
+                case "microfone_ligar":
+                    if (elsewhere()) setRoute("todos", ""); else setMuted(false);
+                    return "status=done microphone=on";
+                case "microfone_desligar":
+                    setMuted(true);
+                    return "status=done microphone=off";
+                case "falar":
+                    if (value.length() > 500) return "status=failed reason=\"too long\"";
+                    type("(Recado mandado pelo PC. Diga em voz alta, só isto e sem fazer mais nada: " + value + ")");
+                    return "status=done the phone is saying it";
+                default: return "status=failed reason=\"unknown command\"";
+            }
+        } catch (Exception e) { return "status=failed reason=\"" + e.getMessage() + "\""; }
+    }
+
+    private void silence() {
+        out.clear();
+        playEnd = 0;
+        flush = true;
+        out.add(NOTHING);                                  // wakes the speaker's thread, which empties it
+    }
+
+    /** Our voice, or null to say it is over, or stopped, on the PC. */
+    private void toPc(String kind, byte[] pcm) {
+        Link.Peer pc = link.peer("pc");
+        if (pc == null) return;
+        remote.execute(() -> {
+            try {
+                JSONObject m = new JSONObject().put("t", kind);
+                if (pcm != null) m.put("d", android.util.Base64.encodeToString(pcm, android.util.Base64.NO_WRAP));
+                pc.send(m);
+            } catch (Exception e) { pc.close(); }
+        });
+    }
+
+    private boolean speaksOn(String where) {
+        String v = store.prefs.getString("route_voice", "auto");
+        if (link.peer("pc") == null || v.equals("auto")) return where.equals("cerebro");
+        return v.equals("todos") || v.equals(where);
+    }
+
+    // ── the microphone ──────────────────────────────────────────────────────
+
+    boolean muted() { return store.prefs.getBoolean("muted", false); }
+
+    void setMuted(boolean m) {
+        if (m == muted()) return;
+        if (!m) onAt = System.currentTimeMillis();
+        store.prefs.edit().putBoolean("muted", m).apply();
+        Log.add(m ? "Microfone desligado." : "Microfone ligado.");
+        if (m) {
+            endSession();
+            // "Winee Off" itself was already sent: taken up again, the conversation would answer it.
+            synchronized (session) { resume = null; }
+        }
+        chime(!m);
+        set(rest());
+        getSystemService(NotificationManager.class).notify(1, notification());
+    }
+
+    @SuppressLint("MissingPermission")
+    private void listen() {
+        while (running) {
+            AudioRecord rec = null;
+            try {
+                int min = AudioRecord.getMinBufferSize(Wake.RATE, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT);
+                rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Wake.RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, BLOCK * 8));
+                rec.startRecording();
+                if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
+                    throw new IOException("microfone ocupado");
+                long frames = 0;
+                while (running) {
+                    short[] b = new short[BLOCK];
+                    int n = 0;
+                    while (n < BLOCK) {
+                        int k = rec.read(b, n, BLOCK - n);
+                        if (k <= 0) throw new IOException("microfone parou (" + k + ")");
+                        n += k;
+                    }
+                    for (short v : b) if (v != 0) { Alive.beat = android.os.SystemClock.elapsedRealtime(); break; }   // refused, it is all zeros
+                    block(b, System.currentTimeMillis() < playEnd + TAIL ? echo.position(rec, frames, BLOCK, track) : -1);
+                    frames += BLOCK;
+                }
+            } catch (Exception e) {
+                Log.add("Microfone: " + e.getMessage());
+                try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+            } finally {
+                if (rec != null) rec.release();
+            }
+        }
+    }
+
+    private void block(short[] b, double at) {
+        long now = System.currentTimeMillis();
+        // Heard from the PC's speakers it comes a little later than from ours.
+        boolean ours = now < playEnd + (speaksOn("pc") ? TAIL + 600 : TAIL);
+        boolean here = !elsewhere(), open = here && !muted();
+        StopWord stop = stopWord;
+        if (ours) {
+            ears.reset();
+            if (stop != null && here && now < playEnd + 300 && (forPc || speaksOn("cerebro"))) stop.mic(b, at);
+            return;
+        }
+        if (stop != null) stop.finished();
+        if (here) synchronized (session) {
+            if (wake.feed(b)) {
+                fed += b.length;
+                ring.addLast(b);
+                while (ring.size() > 100) ring.removeFirst();
+            }
+        }
+        if (open) hear(b, now);
+        else { ears.reset(); ears.learn(b); }
+        if (state == State.SPEAKING) { lastActivity = now; set(live != null && open ? State.LISTENING : rest()); }
+        if (toolsRunning > 0) return;
+        if (told && now > quietUntil) { told = false; talking(false); }
+        if (live != null && now - lastActivity > (toolsOf != link.toolsVersion ? 4000 : open ? IDLE : IDLE_MUTED)) endSession();
+    }
+
+    private void hear(short[] b, long now) {
+        Ears.Verdict v = ears.hear(b, this::pcAnswers);
+        if (v == Ears.Verdict.HOLD) return;
+        java.util.List<short[]> sound = ears.take();
+        if (v == Ears.Verdict.THEIRS) return;
+        if (v != Ears.Verdict.ROOM) {
+            lastActivity = now;
+            if (told) hushPc(now + 6000);
+        }
+        synchronized (session) {
+            if (live != null) { for (short[] s : sound) live.audio(s); return; }
+            // The half second before it was noticed goes too, so no first word is cut.
+            if (v == Ears.Verdict.START) startSession(Math.max(fedAtOn, fed - (long) (Ears.DECIDE + 5) * BLOCK), null);
+        }
+    }
+
+    @Override public void onName(long from) {
+        // Said too softly to be noticed as a sentence; otherwise the conversation is already open.
+        if (muted() || elsewhere() || live != null || pcAnswers()) return;
+        startSession(from, null);
+    }
+
+    @Override public void onCommand(boolean on) {
+        if (elsewhere()) return;
+        work.execute(() -> {
+            muteNext = false;
+            boolean was = muted();
+            if (on) { onAt = System.currentTimeMillis(); fedAtOn = fed; }     // said again, it also makes this the one that answers
+            setMuted(!on);
+            if (!on || !was || live != null || pcAnswers()) return;
+            startSession(-1, "(O usuário acabou de dizer “Winee On”: o microfone ligou e você está ativa. Diga só a "
+                    + "frase que ele prefere para isso, se houver nas suas memórias; senão, “Estou ouvindo.”)");
+        });
+    }
+
+    /** The button: here means here too, even when only the PC was listening. */
+    void pressMic() {
+        if (elsewhere()) setRoute("todos", "");
+        else setMuted(!muted());
+    }
+
+    // ── the conversation ────────────────────────────────────────────────────
+
+    void type(String text) { work.execute(() -> startSession(-1, text)); }
+
+    /** The button, or "para". She falls silent and goes on listening. */
+    void stopTalking() {
+        dropping = generating;
+        silence();
+        playEnd = System.currentTimeMillis();
+        toPc("audio_stop", null);
+        if (forPc) toPc("stop", null);
+        if (state == State.THINKING || state == State.CONNECTING) endSession();
+    }
+
+    private void startSession(long from, String text) {
+        synchronized (session) {
+            if (live != null) {
+                lastActivity = System.currentTimeMillis();
+                if (text != null) live.text(text);
+                return;
+            }
+            String key = store.prefs.getString("gemini", "");
+            if (key.isEmpty()) { Log.add("Falta parear com o PC: a chave do Gemini vem de lá."); return; }
+            try {
+                if (System.currentTimeMillis() - resumeAt > 6_000_000) resume = null;
+                toolsOf = link.toolsVersion;
+                generating = dropping = false;
+                Conversation c = new Conversation(from, text, resume);
+                String[] models = models();
+                // A model out of quota is tried again after an hour.
+                if (modelAt >= models.length || System.currentTimeMillis() - modelSince > 3_600_000) {
+                    if (modelAt > 0) c.resumed = resume = null;    // another model's
+                    modelAt = 0;
+                }
+                live = c.live = new Live(key, models[modelAt],
+                        store.prefs.getString("voice", "Achernar"), tools.prompt(), tools.declarations(), c.resumed, c);
+                if (text != null) live.text(text);
+                else {
+                    // The whole sentence that carried the name, so "Winee, abre o Chrome" works at once.
+                    long at = fed;
+                    for (short[] b : ring) at -= b.length;
+                    for (short[] b : ring) {
+                        if (at + b.length > from) live.audio(b);
+                        at += b.length;
+                    }
+                }
+                lastActivity = System.currentTimeMillis();
+                live.open();
+            } catch (Exception e) {
+                Log.add("Conversa: " + e.getMessage());
+                live = null;
+                return;
+            }
+        }
+        set(State.CONNECTING);
+    }
+
+    private String[] models() {
+        return store.prefs.getString("model", "models/gemini-4-live").split(",");
+    }
+
+    private void endSession() {
+        Live l;
+        synchronized (session) { l = live; live = null; }
+        if (l == null) return;
+        l.close();
+        flushLog();
+        set(rest());
+    }
+
+    private void talking(boolean on) {
+        Link.Peer pc = link.peer("pc");
+        if (pc != null) remote.execute(() -> {             // in order: on, then off
+            try { pc.send(new JSONObject().put("t", "talking").put("on", on)); } catch (Exception e) { pc.close(); }
+        });
+    }
+
+    private void flushLog() {
+        synchronized (heard) {
+            if (heard.length() > 0) Log.add("Você: " + heard.toString().trim());
+            if (said.length() > 0) Log.add("Winee: " + said.toString().trim());
+            heard.setLength(0);
+            said.setLength(0);
+        }
+    }
+
+    private final class Conversation implements Live.Listener {
+        Live live;
+        private final long from;
+        private final String text;
+        private volatile boolean ready;
+
+        private String resumed;
+
+        Conversation(long from, String text, String resumed) { this.from = from; this.text = text; this.resumed = resumed; }
+
+        private boolean mine() { return live == BrainService.this.live; }
+
+        @Override public void onReady() {
+            if (!mine()) return;
+            ready = true;
+            lastActivity = System.currentTimeMillis();
+            set(muted() || elsewhere() ? State.THINKING : State.LISTENING);
+        }
+
+        @Override public void onHandle(String handle) {
+            synchronized (session) { if (mine()) { resume = handle; resumeAt = System.currentTimeMillis(); } }
+        }
+
+        @Override public void onAudio(byte[] pcm) {
+            if (!mine()) return;
+            generating = true;
+            if (dropping) return;
+            forPc = false;
+            long now = System.currentTimeMillis();
+            playEnd = Math.max(now + 150, playEnd) + pcm.length / 48;
+            lastActivity = playEnd;
+            hushPc(playEnd + 1000);                        // or it would answer our voice
+            if (speaksOn("cerebro")) out.add(pcm);
+            if (speaksOn("pc")) toPc("audio", pcm);
+            set(State.SPEAKING);
+        }
+
+        @Override public void onHeard(String t) {
+            lastActivity = Math.max(lastActivity, System.currentTimeMillis());
+            synchronized (heard) { heard.append(t); }
+        }
+
+        @Override public void onSaid(String t) { synchronized (heard) { said.append(t); } }
+
+        @Override public void onTurnComplete() {
+            generating = dropping = false;
+            flushLog();
+            quietUntil = Math.max(playEnd, System.currentTimeMillis()) + 1000;
+            if (speaksOn("pc")) toPc("audio_end", null);
+            if (muteNext && toolsRunning == 0) work.execute(() -> {
+                muteNext = false;
+                try { Thread.sleep(Math.max(0, playEnd - System.currentTimeMillis())); } catch (InterruptedException e) { return; }
+                setMuted(true);
+            });
+        }
+
+        @Override public void onInterrupted() { generating = dropping = false; out.clear(); silence(); playEnd = System.currentTimeMillis(); if (speaksOn("pc")) toPc("audio_stop", null); }
+
+        @Override public void onTool(String id, String name, JSONObject args) {
+            synchronized (session) { toolsRunning++; }
+            set(State.THINKING);
+            Log.add("Ação: " + name);
+            work.execute(() -> {
+                try {
+                    boolean off = name.equals("desligar_microfone");
+                    // Right after "Winee On" she can take the end of that very phrase for "Winee Off".
+                    boolean early = off && System.currentTimeMillis() - onAt < 6000;
+                    if (off && !early) muteNext = true;
+                    String r = early ? "status=ignored o usuário acabou de LIGAR o microfone; ele continua ligado. Não comente isso."
+                            : off ? "status=done o microfone desliga assim que você terminar de falar" : tools.run(name, args);
+                    if (r.contains("failed")) android.util.Log.i("Winee", name + ": " + r);
+                    live.toolResult(id, name, r);
+                } finally {
+                    synchronized (session) { toolsRunning--; }
+                    lastActivity = System.currentTimeMillis();
+                }
+            });
+        }
+
+        @Override public void onClosed(String reason) {
+            if (reason == null || !mine()) return;
+            if (!ready && resumed != null) {               // it no longer knows that conversation: a new one
+                work.execute(() -> {
+                    synchronized (session) {
+                        if (!mine()) return;
+                        BrainService.this.live = null;
+                        resume = null;
+                    }
+                    startSession(from, text);
+                });
+                return;
+            }
+            // Refused before it began (quota, model gone): the next model gets the same sentence.
+            if (!ready && reason.matches("(?s)(1008|1011|1013) .*") && modelAt + 1 < models().length) {
+                Log.add("Modelo de voz indisponível, usando o reserva.");
+                work.execute(() -> {
+                    synchronized (session) {
+                        if (!mine()) return;
+                        BrainService.this.live = null;
+                        modelAt++;
+                        modelSince = System.currentTimeMillis();
+                    }
+                    startSession(from, text);
+                });
+                return;
+            }
+            long now = System.currentTimeMillis();
+            // Gemini ends every connection after a while. Between sentences that is nobody's concern.
+            if (reason.contains("quota")) Log.add("A cota do Gemini acabou por agora.");
+            else if (!ready || now < playEnd || now - lastActivity < 8000) Log.add("A conversa caiu: " + reason);
+            else android.util.Log.i("Winee", "conversa fechada: " + reason);
+            work.execute(BrainService.this::endSession);
+        }
+    }
+
+    // ── the speaker ─────────────────────────────────────────────────────────
+
+    private void play() {
+        int rate = 24000;
+        track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(rate / 2).build();
+        track.play();
+        try {
+            byte[] next = null;
+            while (running) {
+                byte[] b = next != null ? next : out.take();
+                next = null;
+                empty();
+                for (int i = 0; i < b.length && !flush; i += 960) {      // 20 ms at a time: a stop is a stop
+                    int n = Math.min(960, b.length - i);
+                    echo.played(b, i, n);
+                    track.write(b, i, n);
+                }
+                if (empty()) continue;
+                next = out.poll(120, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (next == null) {                        // push the last piece out of the buffer
+                    byte[] quiet = new byte[rate / 5];
+                    echo.played(quiet, 0, quiet.length);
+                    track.write(quiet, 0, quiet.length);
+                }
+            }
+        } catch (InterruptedException ignored) {
+        } finally {
+            track.release();
+        }
+    }
+
+    private void lower(boolean on) {
+        AudioTrack t = track;
+        if (t == null) return;
+        t.setVolume(on ? 0.3f : 1f);
+        echo.gain = on ? 0.3f : 1f;
+    }
+
+    /** Throws away what the speaker still holds, if it was told to stop. */
+    private boolean empty() {
+        if (!flush) return false;
+        flush = false;
+        track.pause();
+        track.flush();
+        echo.flushed();
+        track.play();
+        return true;
+    }
+
+    private void chime(boolean up) {
+        int n = 2160;                                      // 90 ms a note
+        byte[] b = new byte[n * 4];
+        double[] notes = up ? new double[]{660, 990} : new double[]{660, 440};
+        for (int i = 0; i < 2 * n; i++) {
+            int k = i % n;
+            double fade = Math.min(1, Math.min(k, n - k) / 290.0);
+            short v = (short) (Math.sin(2 * Math.PI * notes[i / n] * k / 24000) * fade * 5500);
+            b[2 * i] = (byte) v;
+            b[2 * i + 1] = (byte) (v >> 8);
+        }
+        playEnd = Math.max(System.currentTimeMillis() + 150, playEnd) + b.length / 48;
+        out.add(b);
+    }
+
+    // ── the recogniser's files ──────────────────────────────────────────────
+
+    private String model(String name) throws IOException {
+        File dir = new File(getFilesDir(), name);
+        File done = new File(dir, ".pronto");
+        if (!done.exists()) {
+            Log.add("Preparando a escuta (só na primeira vez)...");
+            copy(name, dir);
+            new FileOutputStream(done).close();
+        }
+        return dir.getPath();
+    }
+
+    private void copy(String asset, File to) throws IOException {
+        String[] children = getAssets().list(asset);
+        if (children != null && children.length > 0) {
+            to.mkdirs();
+            for (String c : children) copy(asset + "/" + c, new File(to, c));
+            return;
+        }
+        try (InputStream in = getAssets().open(asset); OutputStream o = new FileOutputStream(to)) {
+            byte[] b = new byte[65536];
+            for (int k; (k = in.read(b)) > 0; ) o.write(b, 0, k);
+        }
+    }
+}
