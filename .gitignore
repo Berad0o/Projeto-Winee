@@ -1,0 +1,30 @@
+# Segredos
+api_keys.json
+certs/
+whatsapp_web/
+token*.json
+client_secret*.json
+*credentials*.json
+.env
+.env.*
+*.keystore
+*.pem
+*.key
+
+# Dados pessoais e estado criado pelo programa
+long_term.json
+sync_a32.json
+/pc/memory/routines.json
+/pc/cloud_state/
+*.db
+*.log
+
+# Baixado ou gerado
+/pc/voz_local/
+/celular/build/
+*.apk
+*.idsig
+__pycache__/
+*.pyc
+.venv/
+venv/
