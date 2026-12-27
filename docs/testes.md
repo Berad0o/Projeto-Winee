@@ -5,7 +5,7 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 | O que foi testado | Resultado |
 |---|---|
 | Ligação PC e celular (pareamento, sincronização, ordens) | 50 verificações, nenhuma falha |
-| "Winee On" e "Winee Off" no celular | 9 de 9 na primeira rodada; em uma rodada seguinte, com a tela de descanso, 1 "Winee On" em 5 não foi ouvido |
+| "Winee On" e "Winee Off" no celular | 9 de 9 na primeira rodada; em outra rodada, 1 "Winee On" em 5 não foi ouvido |
 | "Para!" enquanto ela fala, no celular | 4 de 4, dito até duas vezes |
 | "Parar" ou "Pode parar" | 1 de 3 |
 | Ela dizer "para" numa história e se interromper | Não aconteceu, em cerca de 15 vezes |
