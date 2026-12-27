@@ -1,0 +1,42 @@
+# Histórico
+
+PC e celular têm números de versão próprios.
+
+## Celular 0.1.4 (27/12/2026)
+- Vigia que reabre o aplicativo se ele fechar.
+- Abre sozinha quando o celular reinicia.
+- Tela de descanso com relógio que muda de lugar.
+
+## PC 0.1.3 e celular 0.1.3 (27/12/2026)
+- Comando "para" enquanto ela fala.
+- Cancelamento de eco próprio no celular.
+- Nova tentativa automática quando a internet está lenta.
+- Painel web fechado por padrão e só na rede de casa.
+- Sites como YouTube Music abrem no navegador quando não há programa instalado.
+
+## Antes disso
+- Aplicativo Android, pareamento, ligação cifrada e memórias sincronizadas.
+- Escolha, por voz, de qual aparelho ouve e qual responde.
+- Ordens do celular para o PC com o microfone do PC desligado.
+- "Winee On" e "Winee Off" reconhecidos sem internet.
+- Controle do YouTube Music no navegador.
+- Leitura das notas do Obsidian e escrita na página do projeto.
+- Nome, voz, interface e fala em português do Brasil.
+
+## Mudanças em relação ao MARK LVIII
+
+**Criados para a Winee**
+- Todo o conteúdo de `celular/`
+- `pc/core/a32_link.py`, `mic_voice.py`, `stop_word.py`, `vault.py`, `exit_phrase.py`
+- `pc/actions/celular.py`, `meu_cerebro.py`, `onde_ouvir.py`, `youtube_music.py`
+
+**Principais arquivos modificados**
+- `pc/main.py`, `pc/ui.py`, `pc/gui/`, `pc/dashboard/`, `pc/core/prompt.txt`, `pc/locales/pt.json`
+- `pc/actions/open_app.py`, `browser_control.py`, `computer_settings.py`, `window_control.py`, `youtube_video.py`, entre outras
+- `pc/providers/`: textos e vozes em português
+
+## Próximos passos
+- Notebook como mais um aparelho controlado.
+- Outro celular como controle.
+- TV e ar-condicionado.
+- Confirmação extra, por voz e PIN, para ações sensíveis.
