@@ -166,7 +166,11 @@ class _SysMetrics:
 
         # Windows: nvml.dll via ctypes (already cached in _nvml_gpu_windows)
         if _OS == "Windows":
-            return _nvml_gpu_windows()
+            load = _nvml_gpu_windows()
+            if load >= 0:
+                return load
+            from core import gpu_load       # AMD and Intel
+            return gpu_load.percent()
 
         # Linux / macOS: libnvidia-ml shared lib via ctypes — init once, reuse
         try:

@@ -5,11 +5,12 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 | O que foi testado | Resultado |
 |---|---|
 | Ligação PC e celular (pareamento, sincronização, ordens) | 50 verificações, nenhuma falha |
-| "Winee On" e "Winee Off" no celular | 9 de 9 |
+| "Winee On" e "Winee Off" no celular | 9 de 9 na primeira rodada; em uma rodada seguinte, com a tela de descanso, 1 "Winee On" em 5 não foi ouvido |
 | "Para!" enquanto ela fala, no celular | 4 de 4, dito até duas vezes |
 | "Parar" ou "Pode parar" | 1 de 3 |
 | Ela dizer "para" numa história e se interromper | Não aconteceu, em cerca de 15 vezes |
 | Aplicativo derrubado de propósito | Voltou sozinho em 5 segundos, ouvindo |
+| Microfone bloqueado de propósito por alguns minutos | O vigia percebeu e reiniciou a escuta em cerca de 8 minutos |
 | Celular reiniciado | Abriu sozinha em cerca de 2 minutos |
 
 ## Limites conhecidos
@@ -18,5 +19,6 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 - O "para" do PC passou em testes com som simulado; ainda falta o uso real.
 - Com caixa de som alta no PC, ela pode se interromper sozinha de vez em quando. Com fone, o eco quase não existe.
 - Sem internet, a conversa não funciona. Só os comandos locais respondem.
+- Com Wi-Fi ruim, a resposta demora ou se perde.
 - Uma noite inteira ligada ainda não foi testada.
 - Qualquer pessoa perto do microfone ligado pode dar ordens.

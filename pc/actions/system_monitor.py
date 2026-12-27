@@ -79,7 +79,11 @@ def _get_gpu_usage() -> float:
     except Exception:
         pass
 
-    return _nvml_gpu()
+    load = _nvml_gpu()
+    if load >= 0:
+        return load
+    from core import gpu_load       # AMD and Intel, on Windows
+    return gpu_load.percent()
 
 
 def _get_cpu_temp() -> float:

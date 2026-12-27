@@ -622,6 +622,7 @@ class JarvisLive:
         self._a32_talking         = False   # the brain phone (core/a32_link) is in a conversation: one answers
         self._a32                 = None    # the link itself
         self._room, self._voice_at = [], 0.0  # recent mic levels, and when a voice last rose above them
+        self._own_heard = []                  # while she speaks: does this microphone hear her?
         self._mic_was_off, self._on_at = True, 0.0  # when the microphone was last turned on
         self._announce            = True    # say the next (re)connection in the log
         self._pending_vision       = None    # (img_bytes, mime_type, question, angle) to inject after tool response
@@ -2002,6 +2003,7 @@ class JarvisLive:
             # the echo of what we are playing right now", sustained long enough
             # that a cough or a keystroke cannot trigger it.
             if jarvis_speaking:
+                self._note_own_voice(indata)
                 # Nothing is streamed while JARVIS talks.
                 #
                 # Interrupting by voice used to live here: `EchoGuard` can pick a
@@ -2734,11 +2736,25 @@ class JarvisLive:
         if level > max(150.0, floor * 3):
             self._voice_at = time.monotonic()
 
+    def _note_own_voice(self, block) -> None:
+        """While she speaks: does her voice reach this microphone at all?"""
+        if self._out_level <= 0.02 or len(self._room) < 30:
+            return
+        level = float(np.sqrt(np.mean(block.astype(np.float32) ** 2)))
+        floor = sorted(self._room)[len(self._room) // 3]
+        self._own_heard.append(level > max(80.0, floor * 1.8))
+        del self._own_heard[:-150]
+
+    def _own_voice_in_room(self) -> bool:
+        """False on headphones: then what the phone hears cannot be her. Speakers until shown otherwise."""
+        heard = list(self._own_heard)
+        return len(heard) < 30 or sum(heard) >= len(heard) * 0.2
+
     def brain_claims(self) -> dict:
         """The phone heard a sentence. `on`: this side heard it too and could answer;
         `age`: seconds since this microphone was turned on, as the last one turned on
         answers; `speaking`: what it heard may be our own voice."""
-        speaking = self._is_speaking or self._tail_active()
+        speaking = (self._is_speaking or self._tail_active()) and self._own_voice_in_room()
         on = time.monotonic() - self._voice_at <= 3.0 and not self._a32.mic_elsewhere
         wait = time.monotonic() + 0.3      # "Winee On" may be opening this microphone right now
         while on and self.ui.muted and time.monotonic() < wait:

@@ -2,6 +2,10 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.4 (27/12/2026)
+- Uso da placa de vídeo também em AMD e Intel, pelos contadores do Windows.
+- Com fone no PC, o que se diz ao celular enquanto ela fala pelo PC não é mais descartado.
+
 ## Celular 0.1.4 (27/12/2026)
 - Vigia que reabre o aplicativo se ele fechar.
 - Abre sozinha quando o celular reinicia.
@@ -27,7 +31,7 @@ PC e celular têm números de versão próprios.
 
 **Criados para a Winee**
 - Todo o conteúdo de `celular/`
-- `pc/core/a32_link.py`, `mic_voice.py`, `stop_word.py`, `vault.py`, `exit_phrase.py`
+- `pc/core/a32_link.py`, `gpu_load.py`, `mic_voice.py`, `stop_word.py`, `vault.py`, `exit_phrase.py`
 - `pc/actions/celular.py`, `meu_cerebro.py`, `onde_ouvir.py`, `youtube_music.py`
 
 **Principais arquivos modificados**
