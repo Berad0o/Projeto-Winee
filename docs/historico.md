@@ -2,6 +2,9 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.4.2 (28/12/2026)
+- Até o perfil estar pronto, ela não atende outro assunto: diz que falta terminar o perfil e repete a pergunta pendente. Só responde a dúvidas sobre o próprio perfil e ao pedido de desinstalar.
+
 ## Cérebro 0.4.1 e aplicativo 0.4.0 (28/12/2026)
 - Na primeira abertura, o aplicativo pergunta se a pessoa quer prosseguir. Com "Não", ele fecha e abre a remoção do Android; antes do "Sim", não pede permissão nem se conecta.
 - Ela pergunta se é para criar um perfil novo ou entrar em um que já existe. Ao criar: nome do perfil, como a pessoa quer ser chamada e senha.
