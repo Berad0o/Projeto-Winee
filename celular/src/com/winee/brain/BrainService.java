@@ -261,6 +261,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         forPc = true;
         playEnd = Math.max(System.currentTimeMillis() + 150, playEnd) + pcm.length / 48;
         out.add(pcm);
+        active = System.currentTimeMillis();               // the resting screen gives way to her answer, whoever heard it
+        if (live == null) set(State.SPEAKING);             // block() ends it once the sound is over
     }
 
     @Override public void stopRemote() { silence(); }

@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
         String route = "";
         if (names.length() > 0) {
             org.json.JSONObject r = b.route(false);
-            route = "\nMicrofone: " + BrainService.place(r.optString("mic"))
+            route = "\nMicrofone: " + (muted && !elsewhere ? "desligado aqui" : BrainService.place(r.optString("mic")))
                     + "   Resposta: " + BrainService.place(r.optString("voice"));
         }
         peers.setText(names.length() > 0 ? "Conectado: " + names + route : "Nenhum computador conectado");

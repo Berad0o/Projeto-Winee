@@ -2,6 +2,10 @@
 
 PC e celular têm números de versão próprios.
 
+## Celular 0.1.6 (27/12/2026)
+- A tela de descanso também acorda quando a resposta do PC sai pelo celular.
+- O painel e o descanso dizem quando o microfone do próprio celular está desligado.
+
 ## PC 0.1.5 e celular 0.1.5 (27/12/2026)
 - Temperatura da placa de vídeo no painel e nas respostas.
 - A Winee diz quais microfones estão ligados e por onde sai a resposta, consultando os dois aparelhos na hora.

@@ -87,7 +87,7 @@ ferramentas/   script que atualiza este repositório sem levar dados pessoais
 
 **O que é da Winee:** o aplicativo Android, a ligação entre os aparelhos, os comandos de voz locais, o controle do YouTube Music, a integração com o Obsidian e a adaptação para o português. A lista está em [docs/historico.md](docs/historico.md).
 
-Projeto de **Berado**, estudante de Engenharia da Computação: ideia, requisitos, decisões e testes de uso. O código foi escrito com assistência de IA (Claude Code).
+Projeto de **Berado**: ideia, requisitos, decisões e testes de uso. O código foi escrito com assistência de IA (Claude Code).
 
 ## Licença
 
