@@ -4,14 +4,8 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.RadialGradient;
-import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -85,8 +79,9 @@ public class MainActivity extends Activity {
         mic = button(row, "", v -> { if (brain() != null) brain().pressMic(); else begin(); });
         button(row, "Parar", v -> { if (brain() != null) brain().stopTalking(); });
         row = row(root);
-        button(row, "Parear aparelho", v -> showCode());
+        button(row, "Parear", v -> showCode());
         button(row, "Minhas Memórias", v -> showPages());
+        button(row, "Perfis", v -> showProfiles());
 
         scroll = new ScrollView(this);
         log = label("", 13, DIM);
@@ -257,7 +252,9 @@ public class MainActivity extends Activity {
         mic.setText(muted || elsewhere ? "Ligar microfone" : "Desligar microfone");
         status.setText(new String[]{"Iniciando...", "Microfone desligado", "Ouvindo só pelo PC", "Ouvindo", "Um instante...",
                 "Ouvindo", "Fazendo...", "Falando"}[s.ordinal()]);
-        orb.show(s);
+        orb.show(s == BrainService.State.MUTED || elsewhere ? Orb.OFF : s == BrainService.State.LISTENING
+                        || s == BrainService.State.WAITING ? Orb.EARS : ACCENT,
+                s.ordinal() >= BrainService.State.CONNECTING.ordinal(), s == BrainService.State.SPEAKING);
         night.show(b != null && b.night());
         fury.show(b != null && b.fury());
         if (Day.askCalendar) {
@@ -296,7 +293,7 @@ public class MainActivity extends Activity {
 
     private void showPages() {
         Store store = Store.get(this);
-        List<String> pages = store.pages();
+        List<String> pages = store.allPages();
         String[] names = new String[pages.size()];
         for (int i = 0; i < names.length; i++) {
             String p = pages.get(i);
@@ -344,6 +341,48 @@ public class MainActivity extends Activity {
                         } catch (IOException e) { Log.add("Não salvei: " + e.getMessage()); }
                     }).show();
         } catch (IOException e) { Log.add("Não abri a página: " + e.getMessage()); }
+    }
+
+    // ── the profiles ────────────────────────────────────────────────────────
+
+    private void showProfiles() {
+        BrainService b = brain();
+        if (b == null || b.profiles == null) return;
+        List<String> ids = b.profiles.ids();
+        String[] names = new String[ids.size()];
+        for (int i = 0; i < names.length; i++)
+            names[i] = b.profiles.name(ids.get(i)) + (b.profiles.isAdmin(ids.get(i)) ? " (este aparelho)" : "")
+                    + (b.profiles.hasPassword(ids.get(i)) ? "" : ": sem senha");
+        dialog().setTitle("Perfis. Endereço da central: " + Link.address()).setNegativeButton("Fechar", null)
+                .setItems(names, (x, i) -> profile(ids.get(i))).show();
+    }
+
+    private void profile(String id) {
+        Profiles all = brain().profiles;
+        AlertDialog.Builder d = dialog().setTitle("Perfil " + all.name(id)).setNegativeButton("Fechar", null)
+                .setPositiveButton(all.hasPassword(id) ? "Trocar senha" : "Criar senha", (x, w) -> newPassword(id));
+        if (all.isAdmin(id)) d.setMessage("É o seu perfil, o administrador. A senha só serve para entrar nele por outro "
+                + "celular; sem senha, ninguém entra.");
+        else d.setMessage("As memórias ficam em 03-Perfis, no seu Obsidian.").setNeutralButton("Apagar perfil", (x, w) ->
+                dialog().setTitle("Apagar o perfil " + all.name(id) + "?").setMessage("A pessoa perde o acesso, e as memórias "
+                        + "dela saem daqui e do Obsidian do PC, para a lixeira.").setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Apagar", (y, z) -> new Thread(() -> {
+                            try { if (brain() != null) brain().guests.remove(id); } catch (Exception e) { Log.add("Não apaguei: " + e.getMessage()); }
+                        }).start()).show());
+        d.show();
+    }
+
+    private void newPassword(String id) {
+        EditText t = field("Senha nova");
+        t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        dialog().setTitle("Senha do perfil " + brain().profiles.name(id)).setView(t).setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar", (x, w) -> {
+                    String said = t.getText().toString();
+                    new Thread(() -> {
+                        try { brain().guests.password(id, said); Log.add("Senha do perfil guardada."); }
+                        catch (Exception e) { Log.add("Senha não guardada: " + e.getMessage()); }
+                    }).start();
+                }).show();
     }
 
     // ── small pieces ────────────────────────────────────────────────────────
@@ -402,6 +441,7 @@ public class MainActivity extends Activity {
         b.setTextColor(TEXT);
         b.setTextSize(14);
         b.setStateListAnimator(null);
+        b.setPadding(0, 0, 0, 0);
         GradientDrawable g = new GradientDrawable();
         g.setColor(0xFF120B2E);
         g.setStroke(dp(1), ACCENT);
@@ -412,40 +452,5 @@ public class MainActivity extends Activity {
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
         row.addView(b, p);
         return b;
-    }
-
-    /** The core of the HUD, small: still while it waits, moving while it works. */
-    private static final class Orb extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private BrainService.State s = BrainService.State.STARTING;
-
-        Orb(Context c) { super(c); }
-
-        void show(BrainService.State s) { this.s = s; invalidate(); }
-
-        @SuppressLint("DrawAllocation")
-        @Override protected void onDraw(Canvas c) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) * 0.92f;
-            double t = System.currentTimeMillis() % 100000 / 1000.0;
-            boolean moving = s.ordinal() >= BrainService.State.CONNECTING.ordinal();
-            int col = s == BrainService.State.MUTED || s == BrainService.State.ELSEWHERE ? 0xFFB0405A
-                    : s == BrainService.State.LISTENING || s == BrainService.State.WAITING ? 0xFF21E08A : ACCENT;
-            float pulse = moving ? (float) (0.5 + 0.08 * Math.sin(t * (s == BrainService.State.SPEAKING ? 9 : 4))) : 0.42f;
-            p.setStyle(Paint.Style.FILL);
-            p.setShader(new RadialGradient(cx, cy, r * pulse * 1.5f,
-                    new int[]{Color.WHITE, col, col & 0x00FFFFFF}, new float[]{0, 0.35f, 1}, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, r * pulse * 1.5f, p);
-            p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);
-            p.setColor(col);
-            float turn = moving ? (float) (t * 40 % 360) : 0;
-            for (int ring = 0; ring < 2; ring++) {
-                p.setStrokeWidth(r * (ring == 0 ? 0.03f : 0.015f));
-                float q = r * (ring == 0 ? 0.96f : 0.82f);
-                for (int i = 0; i < 6; i++)
-                    c.drawArc(cx - q, cy - q, cx + q, cy + q, i * 60 + (ring == 0 ? turn : -turn), 42, false, p);
-            }
-            if (moving) postInvalidateDelayed(33);          // at rest it costs nothing
-        }
     }
 }

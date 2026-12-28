@@ -31,6 +31,7 @@ O celular continua funcionando com o computador desligado.
 | **Modo Noturno e Modo Fúria** | No primeiro, só responde se chamada pelo nome. O segundo é brincadeira: ela responde furiosa |
 | **PIN falado** | Pedido antes de desligar o PC e de outras ações perigosas. Quem confere é o programa, não o modelo de voz |
 | **Memória no Obsidian** | Responde usando as notas sem ninguém pedir, e anota em páginas próprias. PC e celular se sincronizam |
+| **Perfis** | Outras pessoas usam a Winee no próprio Android, com nome, senha e memórias separadas. O aplicativo tem 61 KB e nenhum segredo: a conversa é aberta pelo Cérebro |
 | **Sempre ligada** | Reabre sozinha depois de travar ou de o celular reiniciar, com tela de descanso |
 
 <p>
@@ -62,6 +63,7 @@ Detalhes em [docs/arquitetura.md](docs/arquitetura.md).
 - **Interromper a própria fala.** O microfone também ouve a Winee, e "para" é uma palavra muito comum. Dois reconhecedores trabalham juntos, um no microfone e outro no som que está saindo, e o comando só vale se não foi ela quem disse.
 - **Cancelamento de eco próprio.** O do Android só funciona em modo de chamada e, no A32, silenciava o microfone. O aplicativo tem o seu, com filtro adaptativo no domínio da frequência.
 - **Sincronização sem "dono".** As memórias mudam dos dois lados. A junção compara com a última versão em comum e guarda uma cópia quando há conflito.
+- **Vários usuários sem misturar ninguém.** Quem decide o perfil é o Cérebro, não o modelo de voz: cada ferramenta só alcança o perfil que entrou com senha, mesmo se alguém pedir o contrário. Senhas viram hash com sal, e cinco erros seguidos bloqueiam por um tempo.
 - **Ligação segura.** Código de pareamento de uso único e quadros cifrados com AES-256-GCM. Aparelhos não pareados são recusados.
 
 ## Testes
@@ -76,7 +78,8 @@ Python 3, PyQt6, Java (Android SDK, sem Android Studio), Gemini Live API, Vosk, 
 
 ```
 pc/            programa do computador (Python)
-celular/       aplicativo do celular (Java)
+celular/       aplicativo do Cérebro (Java)
+aplicativo/    aplicativo para os outros celulares (Java)
 docs/          arquitetura, instalação, testes e histórico
 ferramentas/   script que atualiza este repositório sem levar dados pessoais
 ```

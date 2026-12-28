@@ -25,6 +25,7 @@ _APP = Path(__file__).resolve().parent.parent
 _PAGE = Path("02-Wiki") / "Projeto Winee.md"
 _INDEX = Path("00-Indice") / "Índice Central.md"
 _LOG = Path("Registro.md")
+PROFILES = "03-Perfis"          # other people's, synced for the owner to open in Obsidian
 _TITLE = "## Memórias da Winee"
 _lock = threading.Lock()
 
@@ -66,6 +67,13 @@ def _fold(text: str) -> str:
 
 
 def pages() -> list[Path]:
+    """The owner's own notes. What other people told their assistant is never read
+    to this one, which has the PC's tools: Obsidian is where the owner sees it."""
+    base = root()
+    return [p for p in all_pages() if p.relative_to(base).parts[0] != PROFILES]
+
+
+def all_pages() -> list[Path]:
     base = root()
     if base is None:
         return []

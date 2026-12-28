@@ -50,6 +50,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     Store store;
     Link link;
     private Tools tools;
+    volatile Profiles profiles;
+    volatile Guests guests;
     private Wake wake;
     private volatile StopWord stopWord;
     private final Echo echo = new Echo();
@@ -125,6 +127,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         link = new Link(store);
         link.host = this;
         link.onPeers = () -> { watchPeers(); told = false; if (live == null && state != State.STARTING) set(rest()); changed(); };
+        profiles = new Profiles(store, getSharedPreferences("perfis", MODE_PRIVATE));
+        link.guests = guests = new Guests(store, profiles);
         link.start();
         store.onChange = () -> {
             try { link.tellAll(new JSONObject().put("t", "changed")); } catch (Exception ignored) { }
@@ -159,6 +163,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         if (stopWord != null) stopWord.close();
         if (tts != null) tts.shutdown();
         if (link != null) link.stop();
+        if (guests != null) guests.stop();
         if (cpu != null && cpu.isHeld()) cpu.release();
         if (wifi != null && wifi.isHeld()) wifi.release();
         work.shutdownNow();

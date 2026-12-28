@@ -103,7 +103,7 @@ final class Tools {
         return link.peer(id);
     }
 
-    private static JSONObject fn(String name, String description, String... params) throws JSONException {
+    static JSONObject fn(String name, String description, String... params) throws JSONException {
         JSONObject props = new JSONObject();
         for (int i = 0; i < params.length; i += 2)
             props.put(params[i], new JSONObject().put("type", "STRING").put("description", params[i + 1]));
@@ -280,6 +280,7 @@ final class Tools {
             b.append("Este celular é o Cérebro. Mude quem ouve e quem fala com onde_ouvir; sem valores, ela diz "
                     + "quais microfones estão ligados e por onde sai a resposta. ");
         }
+        if (!user.isEmpty()) b.append("O perfil em uso neste aparelho e no PC é ").append(user).append(" ADM, o do administrador: se perguntarem qual perfil está logado, diga esse nome. ");
         b.append("Os comandos chegam ao computador mesmo com o microfone dele ou o seu desligado. Para pesquisar na "
                 + "internet use pc_web_search; se falhar, diga que sem o PC não consegue pesquisar. "
                 + "Desligar ou reiniciar o PC pede confirmação: o usuário fala o PIN ou clica na tela do PC. A cada pedido, "

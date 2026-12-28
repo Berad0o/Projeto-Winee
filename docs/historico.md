@@ -2,6 +2,13 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.10, Cérebro 0.2.0 e aplicativo 0.1.0 (28/12/2026)
+- Novo aplicativo para os celulares de outras pessoas. Ele se apresenta, cria o perfil por voz ou por escrito e pede uma senha.
+- Cada perfil tem as próprias memórias e listas. O administrador vê os perfis no Cérebro, troca senhas e apaga.
+- O aplicativo é só microfone, alto-falante e tela: a chave da API e as memórias ficam no Cérebro. Ligação com chaves ECDH e AES-256-GCM; o celular reconhece a central e avisa se ela mudar.
+- Testado com três perfis simulados: tentativas de ler outro perfil, controlar o PC, obter a chave ou usar comandos internos não deram em nada. Falta testar em um segundo celular real e com voz pelo microfone dele.
+- Limite atual: só funciona na mesma rede do Cérebro.
+
 ## PC 0.1.9 e celular 0.1.10 (28/12/2026)
 - As notas do Obsidian, agora "Minhas Memórias", fazem parte do que ela sabe: responde com elas sem precisar abrir nada nem ouvir o pedido. O que não couber, ela procura.
 - Cada aparelho tem nome: o PC diz qual Winee iniciou, e o celular avisa qual aparelho desconectou.

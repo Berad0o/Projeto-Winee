@@ -1,0 +1,130 @@
+package com.winee.app;
+
+import android.annotation.SuppressLint;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.media.MediaRecorder;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+/** The microphone and the speaker, while the app is on the screen and never after. */
+final class Voice {
+    private static final int RATE = 16000, BLOCK = 1600, OUT = 24000;
+    private static final long TAIL = 700;                // the room still carries her voice
+
+    private final Consumer<short[]> sound;
+    private final Consumer<String> trouble;
+    private final Ears ears = new Ears();
+    private final ArrayDeque<short[]> before = new ArrayDeque<>();     // the half second before a sentence was noticed
+    private final LinkedBlockingQueue<byte[]> out = new LinkedBlockingQueue<>();
+    private volatile boolean running = true, flush;
+    /** Sentences are for her; and a conversation is open at the brain. */
+    volatile boolean on, live;
+    volatile long playEnd;
+
+    Voice(Consumer<short[]> sound, Consumer<String> trouble) {
+        this.sound = sound;
+        this.trouble = trouble;
+        new Thread(this::listen, "Mic").start();
+        new Thread(this::play, "Speaker").start();
+    }
+
+    void close() { running = false; hush(); }
+
+    boolean speaking() { return System.currentTimeMillis() < playEnd; }
+
+    void say(byte[] pcm) {
+        playEnd = Math.max(System.currentTimeMillis() + 150, playEnd) + pcm.length / 48;
+        out.add(pcm);
+    }
+
+    void hush() {
+        out.clear();
+        playEnd = 0;
+        flush = true;
+        out.add(new byte[0]);                             // wakes the speaker's thread, which empties it
+    }
+
+    @SuppressLint("MissingPermission")
+    private void listen() {
+        while (running) {
+            AudioRecord rec = null;
+            try {
+                int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT, Math.max(min, BLOCK * 8));
+                rec.startRecording();
+                if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IOException("microfone ocupado");
+                while (running) {
+                    short[] b = new short[BLOCK];
+                    for (int n = 0; n < BLOCK; ) {
+                        int k = rec.read(b, n, BLOCK - n);
+                        if (k <= 0) throw new IOException("o microfone parou");
+                        n += k;
+                    }
+                    block(b);
+                }
+            } catch (Exception e) {
+                if (running) trouble.accept(String.valueOf(e.getMessage()));
+                try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+            } finally { if (rec != null) rec.release(); }
+        }
+    }
+
+    private void block(short[] b) {
+        if (System.currentTimeMillis() < playEnd + TAIL) { ears.reset(); before.clear(); return; }
+        if (!on) { ears.reset(); ears.learn(b); before.clear(); return; }
+        Ears.Verdict v = ears.hear(b, () -> false);
+        if (v == Ears.Verdict.HOLD) return;
+        List<short[]> all = ears.take();
+        if (!live && v == Ears.Verdict.START) {
+            live = true;
+            for (short[] s : before) sound.accept(s);
+            before.clear();
+        }
+        for (short[] s : all) {
+            if (live) sound.accept(s);
+            else { before.addLast(s); if (before.size() > 5) before.removeFirst(); }
+        }
+    }
+
+    private void play() {
+        AudioTrack t = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(OUT).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(OUT / 2).build();
+        t.play();
+        try {
+            byte[] next = null;
+            while (running) {
+                byte[] b = next != null ? next : out.poll(1, TimeUnit.SECONDS);
+                next = null;
+                if (b == null) continue;
+                empty(t);
+                for (int i = 0; i < b.length && !flush; i += 960) t.write(b, i, Math.min(960, b.length - i));
+                if (empty(t)) continue;
+                next = out.poll(120, TimeUnit.MILLISECONDS);
+                if (next == null) t.write(new byte[OUT / 5], 0, OUT / 5);      // pushes the last piece out of the buffer
+            }
+        } catch (InterruptedException ignored) {
+        } finally { t.release(); }
+    }
+
+    private boolean empty(AudioTrack t) {
+        if (!flush) return false;
+        flush = false;
+        t.pause();
+        t.flush();
+        t.play();
+        return true;
+    }
+}

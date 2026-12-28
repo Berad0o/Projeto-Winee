@@ -3,9 +3,6 @@ package com.winee.brain;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -26,12 +23,8 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import javax.crypto.Cipher;
-import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
-import javax.crypto.spec.SecretKeySpec;
 
 /**
  * The hub: the PC (and later the notebook and the other phone) connects here.
@@ -71,6 +64,7 @@ final class Link {
         String command(String name, JSONObject args);
     }
     Host host;
+    volatile Guests guests;
 
     Link(Store store) { this.store = store; }
 
@@ -167,11 +161,15 @@ final class Link {
             s.setTcpNoDelay(true);
             s.setSoTimeout(15_000);
             JSONObject hi = new JSONObject(new String(p.readFrame(2048), StandardCharsets.UTF_8));
-            byte[] theirs = unhex(hi.getString("n"));
+            byte[] theirs = Wire.unhex(hi.getString("n"));
+            if (hi.optInt("guest") == 1) {                // someone else's phone: never one of `peers`
+                if (guests != null) guests.serve(p, hi, theirs);
+                return;
+            }
             byte[] ours = new byte[16];
             random.nextBytes(ours);
-            JSONObject answer = new JSONObject().put("n", hex(ours));
-            byte[] salt = join(theirs, ours);
+            JSONObject answer = new JSONObject().put("n", Wire.hex(ours));
+            byte[] salt = Wire.join(theirs, ours);
             if (hi.optBoolean("pair")) {
                 String c = liveCode();
                 p.writeFrame(answer.put("ok", c != null).toString().getBytes(StandardCharsets.UTF_8));
@@ -186,7 +184,7 @@ final class Link {
             String secret = store.prefs.getString("peer_" + id, null);
             p.writeFrame(answer.put("ok", secret != null).toString().getBytes(StandardCharsets.UTF_8));
             if (secret == null) return;
-            p.key = hmac(unhex(secret), salt);
+            p.key = Wire.hmac(Wire.unhex(secret), salt);
             JSONObject hello = p.receive();                 // only the owner of the key gets here
             p.id = id;
             p.name = hello.optString("name", id);
@@ -228,7 +226,7 @@ final class Link {
             return;
         }
         String secret = m.getString("key");
-        if (unhex(secret).length != 32) return;
+        if (Wire.unhex(secret).length != 32) return;
         synchronized (this) { code = null; }
         store.prefs.edit().putString("peer_" + m.getString("id"), secret)
                 .putString("name_" + m.getString("id"), m.optString("name")).commit();
@@ -281,20 +279,15 @@ final class Link {
 
     // ── one device ──────────────────────────────────────────────────────────
 
-    static final class Peer {
-        final Socket socket;
+    static final class Peer extends Wire {
         final Map<Integer, SynchronousQueue<String>> waiting = new ConcurrentHashMap<>();
         final java.util.concurrent.ArrayBlockingQueue<JSONObject> claims =
                 new java.util.concurrent.ArrayBlockingQueue<>(4);
         private final AtomicInteger calls = new AtomicInteger();
         String id, name = "", mac = "";
         JSONArray tools;
-        byte[] key;
-        private long sent, received;
 
-        Peer(Socket s) { socket = s; }
-
-        void close() { try { socket.close(); } catch (IOException ignored) { } }
+        Peer(Socket s) { super(s, true); }
 
         /** Did it hear the same sentence? Asked in under half a second; null without an answer. */
         JSONObject claims() {
@@ -326,43 +319,7 @@ final class Link {
             }
         }
 
-        synchronized void send(JSONObject m) throws Exception {
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), iv(1, sent++));
-            writeFrame(c.doFinal(m.toString().getBytes(StandardCharsets.UTF_8)));
-        }
-
-        JSONObject receive() throws Exception {
-            byte[] b = readFrame(MAX);
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), iv(2, received++));
-            return new JSONObject(new String(c.doFinal(b), StandardCharsets.UTF_8));
-        }
-
-        private static GCMParameterSpec iv(int side, long n) {
-            return new GCMParameterSpec(128, ByteBuffer.allocate(12).putInt(side).putLong(n).array());
-        }
-
-        void writeFrame(byte[] b) throws IOException {
-            DataOutputStream o = new DataOutputStream(socket.getOutputStream());
-            o.write(ByteBuffer.allocate(4 + b.length).putInt(b.length).put(b).array());
-            o.flush();
-        }
-
-        byte[] readFrame(int max) throws IOException {
-            DataInputStream in = new DataInputStream(socket.getInputStream());
-            int n = in.readInt();
-            if (n < 1 || n > max) throw new IOException("quadro inválido");
-            // Read as it comes: a stranger's claimed length reserves nothing.
-            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(n, 65536));
-            byte[] b = new byte[Math.min(n, 65536)];
-            while (out.size() < n) {
-                int k = in.read(b, 0, Math.min(b.length, n - out.size()));
-                if (k < 0) throw new IOException("fim da conexão");
-                out.write(b, 0, k);
-            }
-            return out.toByteArray();
-        }
+        JSONObject receive() throws Exception { return receive(MAX); }
     }
 
     /** The address on the house's own network, before any VPN one. */
@@ -388,7 +345,7 @@ final class Link {
 
     /** Wake-on-LAN, to every network this phone is on. */
     static int wake(String mac) throws IOException {
-        byte[] m = unhex(mac.replaceAll("[^0-9A-Fa-f]", ""));
+        byte[] m = Wire.unhex(mac.replaceAll("[^0-9A-Fa-f]", ""));
         if (m.length != 6) throw new IOException("endereço da placa de rede desconhecido");
         ByteBuffer b = ByteBuffer.allocate(102);
         for (int i = 0; i < 6; i++) b.put((byte) 0xFF);
@@ -407,27 +364,5 @@ final class Link {
             }
         }
         return sent;
-    }
-
-    static byte[] hmac(byte[] key, byte[] data) throws Exception {
-        Mac m = Mac.getInstance("HmacSHA256");
-        m.init(new SecretKeySpec(key, "HmacSHA256"));
-        return m.doFinal(data);
-    }
-
-    static byte[] join(byte[] a, byte[] b) {
-        return ByteBuffer.allocate(a.length + b.length).put(a).put(b).array();
-    }
-
-    static String hex(byte[] b) {
-        StringBuilder s = new StringBuilder();
-        for (byte x : b) s.append(String.format("%02x", x));
-        return s.toString();
-    }
-
-    static byte[] unhex(String s) {
-        byte[] b = new byte[s.length() / 2];
-        for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
-        return b;
     }
 }

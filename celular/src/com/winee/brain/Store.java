@@ -114,11 +114,42 @@ final class Store {
 
     // ── vault ───────────────────────────────────────────────────────────────
 
+    /** The owner's own notes. Other people's profiles are never read to the owner's assistant: it commands the PC. */
     synchronized List<String> pages() {
+        List<String> out = allPages();
+        out.removeIf(p -> p.startsWith(Profiles.DIR));
+        return out;
+    }
+
+    synchronized List<String> allPages() {
         List<String> out = new ArrayList<>();
         walk(vault, "", out);
         Collections.sort(out);
         return out;
+    }
+
+    /** A profile's folder goes to lixeira, here and, through the snapshot, on the PC. */
+    synchronized void removeFolder(String prefix) throws IOException {
+        for (String p : allPages()) if (p.startsWith(prefix)) trash(page(p));
+        java.util.Set<String> gone = removed();
+        gone.add(prefix);
+        prefs.edit().putStringSet("removed", gone).commit();
+        changed();
+    }
+
+    synchronized void folderBack(String prefix) {
+        java.util.Set<String> gone = removed();
+        if (gone.remove(prefix)) prefs.edit().putStringSet("removed", gone).commit();
+    }
+
+    private java.util.Set<String> removed() {
+        return new java.util.TreeSet<>(prefs.getStringSet("removed", Collections.emptySet()));
+    }
+
+    private void trash(File f) {
+        File to = new File(dir, "lixeira");
+        to.mkdirs();
+        f.renameTo(new File(to, System.currentTimeMillis() + " " + f.getName()));
     }
 
     private void walk(File d, String prefix, List<String> out) {
@@ -308,13 +339,14 @@ final class Store {
 
     synchronized JSONObject snapshot() throws Exception {
         JSONArray files = new JSONArray();
-        for (String p : pages()) {
+        for (String p : allPages()) {
             File f = page(p);
             files.put(new JSONObject().put("path", p).put("mtime", f.lastModified() / 1000)
                     .put("text", read(f)));
         }
         return new JSONObject().put("t", "snapshot").put("rev", rev)
-                .put("store", prefs.getString("store_id", "")).put("memory", memory()).put("files", files);
+                .put("store", prefs.getString("store_id", "")).put("memory", memory()).put("files", files)
+                .put("removed", new JSONArray(removed()));
     }
 
     /** The merged state, from the PC. False when something changed here meanwhile. */
@@ -325,7 +357,7 @@ final class Store {
         for (int i = 0; i < files.length(); i++) {
             JSONObject o = files.getJSONObject(i);
             File f = page(o.getString("path"));
-            if (f == null) continue;
+            if (f == null || removed().stream().anyMatch(o.getString("path")::startsWith)) continue;
             f.getParentFile().mkdirs();
             write(f, o.getString("text"));
             f.setLastModified(o.optLong("mtime") * 1000);
@@ -334,9 +366,7 @@ final class Store {
         for (int i = 0; gone != null && i < gone.length(); i++) {
             File f = page(gone.getString(i));
             if (f == null || !f.isFile()) continue;
-            File trash = new File(dir, "lixeira");          // removed on the PC; kept here
-            trash.mkdirs();
-            f.renameTo(new File(trash, System.currentTimeMillis() + " " + f.getName()));
+            trash(f);                                        // removed on the PC; kept here
         }
         rev++;
         return true;

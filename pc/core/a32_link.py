@@ -636,7 +636,7 @@ class A32Link:
         if base is None:
             raise FileNotFoundError("a pasta Minhas Memórias não foi encontrada")
         out = {}
-        for p in vault.pages():
+        for p in vault.all_pages():
             rel = p.relative_to(base).as_posix()
             if safe_path(rel) and p.stat().st_size < 1_000_000:
                 out[rel] = (int(p.stat().st_mtime),
@@ -668,6 +668,11 @@ class A32Link:
             base = {}                    # a new or wiped phone: nothing counts as removed
         there = {f["path"]: (int(f["mtime"]), f["text"].replace("\r\n", "\n"))
                  for f in snap["files"] if safe_path(f["path"])}
+        for prefix in snap.get("removed") or []:       # a profile erased on the phone
+            if re.fullmatch(rf"{vault.PROFILES}/[^/\\:.]+/", prefix) and (vault.root() / prefix).is_dir():
+                bin_ = vault.root() / ".trash"
+                bin_.mkdir(exist_ok=True)
+                os.replace(vault.root() / prefix, bin_ / f"{prefix.split('/')[1]} {datetime.now():%Y-%m-%d %H-%M-%S}")
         mine = self._files()
         if not mine and there:
             base = {}                    # an emptied folder is an accident, not a decision

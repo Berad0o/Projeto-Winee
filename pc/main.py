@@ -1677,6 +1677,8 @@ class JarvisLive:
         })
 
         parts = [time_ctx, identity_ctx]
+        if _user_name:
+            parts.append(f"O perfil em uso é {_user_name} ADM, o do administrador: se perguntarem qual perfil está logado, diga esse nome.\n")
         if mem_str:
             parts.append(mem_str)
         from core import vault

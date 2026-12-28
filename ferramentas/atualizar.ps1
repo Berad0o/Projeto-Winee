@@ -23,6 +23,10 @@ Copy-Item (Join-Path $pc 'readme.md') (Join-Path $repo 'pc\README-original.md') 
 foreach ($d in 'src', 'res') { Copy-Clean (Join-Path $cel $d) (Join-Path $repo "celular\$d") }
 foreach ($f in 'AndroidManifest.xml', 'construir.ps1') { Copy-Item (Join-Path $cel $f) (Join-Path $repo 'celular') -Force }
 
+$app = Join-Path $claude 'Winee Celular'
+foreach ($d in 'src', 'res') { Copy-Clean (Join-Path $app $d) (Join-Path $repo "aplicativo\$d") }
+foreach ($f in 'AndroidManifest.xml', 'construir.ps1') { Copy-Item (Join-Path $app $f) (Join-Path $repo 'aplicativo') -Force }
+
 # Conferência: nada com cara de segredo pode ficar aqui.
 $pattern = 'AIza[0-9A-Za-z_-]{30,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|[A-Za-z0-9._%+-]+@(gmail|hotmail|outlook)\.com|192\.168\.(10|100)\.\d+'
 $allowed = 'user@gmail\.com|you@gmail\.com|example|name@gmail\.com'

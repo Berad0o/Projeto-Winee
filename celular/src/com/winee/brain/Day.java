@@ -41,9 +41,14 @@ final class Day {
         String home = home(store);
         if (city.isEmpty()) city = home;
         if (city.isEmpty()) return "failed: ainda não sei a cidade; pergunte em que cidade ele mora e chame de novo com mora_la=sim";
+        String said = forecast(store, city);
+        if (lives && !city.equals(home) && said.startsWith("ok")) store.remember("identity", "city", city);
+        return said;
+    }
+
+    static String forecast(Store store, String city) throws Exception {
         JSONObject at = place(store, city);
         if (at == null) return "failed: não achei a cidade " + city;
-        if (lives && !city.equals(home)) store.remember("identity", "city", city);
         JSONObject f = get("https://api.open-meteo.com/v1/forecast?latitude=" + at.getDouble("lat") + "&longitude="
                 + at.getDouble("lon") + "&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,"
                 + "temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7");
@@ -178,14 +183,18 @@ final class Day {
             + "celular escreve aqui; pode editar à mão também.\n\n## Fontes\n- Pedidos falados à Winee.\n";
 
     static String list(Store store, String action, String name, String items) throws IOException {
+        return list(store, LISTS, EMPTY, action, name, items);
+    }
+
+    static String list(Store store, String path, String empty, String action, String name, String items) throws IOException {
         synchronized (store) {
-            String page = store.readPage(LISTS);
-            if (page.trim().isEmpty()) page = EMPTY;
+            String page = store.readPage(path);
+            if (page.trim().isEmpty()) page = empty;
             StringBuilder said = new StringBuilder();
             String next = edit(page, action, name, items, said);
             if (next != null && !next.equals(page)) {
-                store.keep("Listas da Winee", page);
-                store.writePage(LISTS, next);
+                store.keep(path.substring(path.lastIndexOf('/') + 1, path.length() - 3), page);
+                store.writePage(path, next);
             }
             return said.toString();
         }
