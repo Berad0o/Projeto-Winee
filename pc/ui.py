@@ -119,9 +119,9 @@ class JarvisUI:
         """Thread-safe: close or open the microphone, as the mute button does."""
         self._win._mic_mute_sig.emit(bool(muted), str(note or ""))
 
-    def set_brain(self, connected: bool, mic: str, voice: str) -> None:
+    def set_brain(self, connected: bool, mic: str, voice: str, modes: str = "") -> None:
         """Thread-safe: show whether the phone (core/a32_link) is connected."""
-        self._win._brain_sig.emit(bool(connected), str(mic), str(voice))
+        self._win._brain_sig.emit(bool(connected), str(mic), str(voice), str(modes))
 
     @property
     def on_mic_button(self):

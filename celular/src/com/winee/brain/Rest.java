@@ -36,6 +36,7 @@ final class Rest extends View {
         c.drawText(new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date()), cx, cy, p);
         BrainService b = BrainService.current;
         p.setTextSize(13 * d);
+        if (b != null && b.night()) c.drawText("modo noturno", cx, cy + 44 * d, p);
         c.drawText(b == null ? "Winee parada" : b.elsewhere() ? "ouvindo pelo PC"
                 : b.muted() ? "microfone desligado. Diga “Winee On”" : "ouvindo", cx, cy + 24 * d, p);
     }

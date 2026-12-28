@@ -44,7 +44,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     private static final int BLOCK = 1600;               // 100 ms
     // Quiet that closes the connection; the next sentence goes on from there. Gemini drops it at 120 s.
-    private static final long IDLE = 100_000, IDLE_MUTED = 15_000;
+    private static final long IDLE = 100_000, IDLE_NIGHT = 20_000, IDLE_MUTED = 15_000;
     private static final long TAIL = 800;                // the room still carries our voice
 
     Store store;
@@ -77,6 +77,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     private final Ears ears = new Ears();
     private volatile long onAt;                          // when the microphone was turned on
     private volatile boolean muteNext;                   // she heard "Winee Off" herself: off once she finishes
+    private volatile String modesOf = "";                 // the modes it was told about
     private volatile int toolsOf;                        // which list of tools the conversation was given
     private volatile boolean told;                       // the PC was asked to stay quiet
     private volatile long quietUntil;                    // and until when, at least
@@ -204,7 +205,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         JSONObject r = new JSONObject();
         try {
             r.put("t", "route").put("mic", store.prefs.getString("route_mic", "todos"))
-                    .put("voice", store.prefs.getString("route_voice", "auto")).put("now", now);
+                    .put("voice", store.prefs.getString("route_voice", "auto")).put("now", now)
+                    .put("night", night()).put("fury", fury());
         } catch (org.json.JSONException ignored) { }
         return r;
     }
@@ -225,6 +227,28 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         link.tellAll(route(mics));
         if (live == null) set(rest());
         changed();
+    }
+
+    boolean night() { return store.prefs.getBoolean("night", false); }
+
+    boolean fury() { return store.prefs.getBoolean("fury", false); }
+
+    private String modes() { return night() + " " + fury(); }
+
+    /** which: night or fury. By the button nothing else tells the open conversation, so a new one begins. */
+    void setMode(String which, boolean on, boolean button) {
+        if (store.prefs.getBoolean(which, false) == on) return;
+        store.prefs.edit().putBoolean(which, on).apply();
+        boolean fury = which.equals("fury");
+        Log.add((fury ? "Modo Fúria " : "Modo Noturno ") + (on ? "ligado." : "desligado."));
+        link.tellAll(route(false));
+        changed();
+        if (!button) return;
+        work.execute(() -> {
+            endSession();
+            if (fury && !night()) type(on ? "(O usuário apertou o botão do modo fúria. Reaja com uma única frase curta, furiosa.)"
+                    : "(O usuário desligou o modo fúria pelo botão. Diga uma única frase curta, já calma.)");
+        });
     }
 
     static String place(String where) {
@@ -281,7 +305,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         try {
             switch (name) {
                 case "estado": return hears() ? "on" : "off";
-                case "lembrete": return tools.run(name, args);
+                case "lembrete": case "lista": case "agenda": case "resumo_do_dia": case "modo": return tools.run(name, args);
                 case "volume": return "status=done " + tools.run("volume_celular", new JSONObject().put("percent", value));
                 case "parar": stopTalking(); return "status=done";
                 case "microfone_ligar":
@@ -405,7 +429,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         if (state == State.SPEAKING) { lastActivity = now; set(live != null && open ? State.LISTENING : rest()); }
         if (toolsRunning > 0) return;
         if (told && now > quietUntil) { told = false; talking(false); }
-        if (live != null && now - lastActivity > (toolsOf != link.toolsVersion ? 4000 : open ? IDLE : IDLE_MUTED)) endSession();
+        if (live != null && now - lastActivity > (toolsOf != link.toolsVersion || !modesOf.equals(modes()) ? 4000
+                : !open ? IDLE_MUTED : night() ? IDLE_NIGHT : IDLE)) endSession();
     }
 
     private void hear(short[] b, long now) {
@@ -420,7 +445,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         synchronized (session) {
             if (live != null) { for (short[] s : sound) live.audio(s); return; }
             // The half second before it was noticed goes too, so no first word is cut.
-            if (v == Ears.Verdict.START) startSession(Math.max(fedAtOn, fed - (long) (Ears.DECIDE + 5) * BLOCK), null);
+            // At night only her name opens it (onName): a snore or the television does not.
+            if (v == Ears.Verdict.START && !night()) startSession(Math.max(fedAtOn, fed - (long) (Ears.DECIDE + 5) * BLOCK), null);
         }
     }
 
@@ -549,6 +575,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             try {
                 if (System.currentTimeMillis() - resumeAt > 6_000_000) resume = null;
                 toolsOf = link.toolsVersion;
+                if (!modesOf.equals(modes())) resume = null;       // taken up again, it would keep the old manner
+                modesOf = modes();
                 generating = dropping = false;
                 Conversation c = new Conversation(from, text, resume);
                 String[] models = models();

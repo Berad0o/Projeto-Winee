@@ -2,6 +2,14 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.7 e celular 0.1.8 (28/12/2026)
+- Resumo do dia: tempo, compromissos, lembretes e estado do PC em uma resposta. O tempo vem do [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), direto pelo celular.
+- Agenda do Google só para leitura, pela agenda do próprio Android.
+- Listas e notas por voz, guardadas em uma página do Obsidian.
+- Modo Noturno: só responde quando chamada pelo nome e não fala nada por conta própria; alarmes, lembretes e pedidos continuam.
+- Modo Fúria: ela responde com raiva, só de brincadeira.
+- Os modos ficam no celular, em dois botões ou por voz, e o PC acompanha.
+
 ## PC 0.1.6 e celular 0.1.7 (27/12/2026)
 - Lembretes, alarmes e timers no celular, com repetição. Tocam na hora sem o PC e sem internet; o que é pedido ao PC também fica no celular.
 - PIN falado para desligar ou reiniciar o PC, mexer no Wi-Fi e fechar vários programas. Quem confere é o programa, não o modelo de voz; só um resumo embaralhado (PBKDF2) é guardado, e três erros cancelam o pedido.

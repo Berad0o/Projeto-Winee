@@ -61,6 +61,20 @@ final class Tools {
                 "when", "para hora marcada: AAAA-MM-DD HH:MM, ou só HH:MM para a próxima vez",
                 "repeat", "vazio | diario | dias_uteis | semanal",
                 "id", "em apagar: o id, ou 'todos' se pedirem para apagar todos"));
+        out.put(fn("clima", "O tempo agora e nos próximos 7 dias, pedido direto daqui, mesmo com o PC desligado.",
+                "cidade", "só se ele disser uma cidade; vazio para onde ele mora",
+                "mora_la", "sim, só quando ele acabou de dizer que mora nessa cidade"));
+        out.put(fn("agenda", "Lê os compromissos da agenda do Google dele. Só lê: não cria nem muda nada.",
+                "dia", "primeiro dia, AAAA-MM-DD; vazio para hoje", "dias", "quantos dias, de 1 a 60; vazio para 1"));
+        out.put(fn("resumo_do_dia", "Tempo, compromissos, lembretes e estado do PC de uma vez. Chame quando ele disser "
+                + "'bom dia' ou pedir o resumo do dia, e conte em poucas frases naturais, só o que importa. Se faltar a cidade, pergunte qual é."));
+        out.put(fn("lista", "Listas e notas por voz, guardadas no Obsidian dele. 'Anota leite na lista de compras', 'o "
+                        + "que tem na lista?', 'tira o leite', 'anota uma ideia'. Coisas com hora marcada vão em lembrete.",
+                "action", "adicionar | ver | remover | limpar (só se pedirem para esvaziar a lista)",
+                "lista", "o nome, como Compras; Notas para anotações soltas; vazio em ver diz quais existem",
+                "itens", "os itens, separados por ponto e vírgula"));
+        out.put(fn("modo", "Liga ou desliga o modo noturno ou o modo fúria, no celular e no PC. Só quando ele pedir.",
+                "qual", "noturno | furia", "estado", "ligar | desligar; vazio só diz como estão"));
         out.put(fn("ligar_computador", "Liga um computador desligado, pela rede. Só envia o sinal: diga que "
                 + "enviou, nunca que ligou.", "device", "qual, pelo identificador; vazio para o PC Berad0o"));
         for (String id : computers()) {
@@ -124,6 +138,11 @@ final class Tools {
                     return "ok: " + link.host.route(false);
                 }
                 case "lembrete": return Reminders.run(context, a);
+                case "clima": return Day.weather(store, a.optString("cidade"), a.optString("mora_la").equals("sim"));
+                case "agenda": return Day.agenda(context, a.optString("dia").trim(), number(a.optString("dias"), 1));
+                case "lista": return Day.list(store, a.optString("action", "ver"), a.optString("lista"), a.optString("itens"));
+                case "modo": return mode(Store.fold(a.optString("qual")).trim(), a.optString("estado").trim());
+                case "resumo_do_dia": return summary();
                 case "volume_celular": {
                     AudioManager m = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
                     int max = m.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
@@ -155,6 +174,42 @@ final class Tools {
         } catch (Exception e) {
             return "failed: " + e.getMessage();
         }
+    }
+
+    private static int number(String s, int otherwise) {
+        try { return (int) Double.parseDouble(s.trim()); } catch (NumberFormatException e) { return otherwise; }
+    }
+
+    private String mode(String which, String state) {
+        BrainService b = (BrainService) link.host;
+        if (state.isEmpty()) return "ok: modo noturno " + (b.night() ? "ligado" : "desligado") + "; modo fúria "
+                + (b.fury() ? "ligado" : "desligado");
+        if (!which.matches("noturno|furia") || !state.matches("ligar|desligar"))
+            return "failed: qual é noturno ou furia; estado é ligar ou desligar";
+        boolean on = state.equals("ligar");
+        b.setMode(which.equals("furia") ? "fury" : "night", on, false);
+        return "ok: modo " + which + (on ? " ligado" : " desligado") + ". " + (which.equals("noturno")
+                ? on ? "Confirme bem baixinho, em poucas palavras. Alarmes, lembretes e pedidos continuam funcionando."
+                        : "Confirme em poucas palavras."
+                : on ? "A partir de agora, " + FURY : "Volte agora ao tom calmo de sempre.");
+    }
+
+    static final String FURY = "fale FURIOSA, com raiva teatral na voz: ríspida, alterada, bufando e reclamando de tudo, "
+            + "como quem perdeu a paciência. É só brincadeira entre vocês: faça tudo o que ele pedir, sem palavrão, sem "
+            + "ofender de verdade, e largue o personagem na hora se o assunto for sério ou ele parecer mal.";
+
+    /** Each part on its own: one that fails does not take the others with it. */
+    private String summary() {
+        JSONObject none = new JSONObject();
+        java.util.concurrent.CompletableFuture<String> pc = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            Link.Peer p = link.peer("pc");
+            try { return p == null ? "desligado ou fora da rede" : p.call("system_status", none); }
+            catch (Exception e) { return "não respondeu"; }
+        });
+        String agenda = run("agenda", none), weather = run("clima", none), status;
+        try { status = pc.get(8, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { status = "não respondeu"; }
+        return "TEMPO: " + weather + "\nAGENDA DE HOJE: " + agenda + "\nLEMBRETES (diga só os de hoje): "
+                + Reminders.list(context) + "\nPC (uma frase; detalhe só se algo estiver errado): " + status;
     }
 
     /** What is really on, asked of each side at this moment. */
@@ -239,6 +294,11 @@ final class Tools {
                 b.append(Store.redact(f)).append('\n');
             }
         }
+        BrainService s = (BrainService) link.host;
+        if (s != null && s.night()) b.append("\nMODO NOTURNO LIGADO: ele pode estar dormindo. Só fale se for um pedido claro a "
+                + "você; barulho, televisão, ronco ou conversa, fique em silêncio. Responda baixo e no mínimo de palavras, "
+                + "sem comentários nem perguntas a mais.\n");
+        if (s != null && s.fury()) b.append("\nMODO FÚRIA LIGADO, a pedido dele. Vale acima do tom calmo: ").append(FURY).append("\n");
         return b.toString();
     }
 }

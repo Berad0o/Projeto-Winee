@@ -126,7 +126,7 @@ class MainWindow(QMainWindow):
     _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _mic_mute_sig    = pyqtSignal(bool, str)  # microphone closed / opened by voice
-    _brain_sig       = pyqtSignal(bool, str, str)  # the phone's link: connected, mic, voice
+    _brain_sig       = pyqtSignal(bool, str, str, str)  # the phone's link: connected, mic, voice, modes
     _video_close_sig = pyqtSignal()
     _video_mute_sig  = pyqtSignal(bool)
     _video_seek_sig  = pyqtSignal(float, bool)          # seconds, relative
@@ -1486,11 +1486,13 @@ class MainWindow(QMainWindow):
         self._row_net = DataRow("REDE", "--")
         self._row_brain = DataRow("CÉREBRO", "DESLIGADO", "MUTED_C")
         self._row_brain.setToolTip("A Winee do celular, que guarda as memórias e comanda este computador.")
+        self._row_mode = DataRow("MODO", "NORMAL", "MUTED_C")
+        self._row_mode.setToolTip("Noturno e Fúria: ligados no celular ou por voz.")
         self._row_os = DataRow("PLATAFORMA", os_name)
         self._row_engine = DataRow("MOTOR", "--", "PRI")
         self._row_voice = DataRow("VOZ", "--")
         for row in (self._row_uptime, self._row_temp, self._row_proc, self._row_net,
-                    self._row_brain, self._row_os,
+                    self._row_brain, self._row_mode, self._row_os,
                     self._row_engine, self._row_voice):
             stp.body.addWidget(row)
         lay.addWidget(stp)
@@ -3304,7 +3306,8 @@ class MainWindow(QMainWindow):
         if self.on_mic_button:
             self.on_mic_button(self._muted)
 
-    def _on_brain(self, on: bool, mic: str, voice: str):
+    def _on_brain(self, on: bool, mic: str, voice: str, modes: str):
+        self._row_mode.set_value(modes or "NORMAL", "PRI" if modes else "MUTED_C")
         self._brain = (on, mic, voice)
         self._row_brain.set_value("CONECTADO" if on else "DESLIGADO", "GREEN" if on else "MUTED_C")
         self._refresh_status_strip()

@@ -357,6 +357,7 @@ class A32Link:
         self._player = player
         self._host = host
         self.mic, self.voice = "todos", "auto"
+        self.night = self.fury = False           # the phone's modes; kept while it is away
         self._routed = threading.Event()
         self._sound: queue.Queue = queue.Queue()
         self._on_talking = on_talking or (lambda on: None)
@@ -528,6 +529,7 @@ class A32Link:
             self._on_talking(bool(m.get("on")))
         elif kind == "route":
             self.mic, self.voice = str(m.get("mic") or "todos"), str(m.get("voice") or "auto")
+            self.night, self.fury = bool(m.get("night")), bool(m.get("fury"))
             self._routed.set()
             self._tell("brain_route", bool(m.get("now")))
         elif kind == "heard":

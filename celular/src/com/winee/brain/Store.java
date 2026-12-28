@@ -197,6 +197,16 @@ final class Store {
         return String.join("\n", lines).replaceAll("\n+$", "") + "\n\n" + page.substring(cut);
     }
 
+    /** Something that must not be written in the notes. */
+    static boolean secret(String s) { return !redact(s).equals(s) || PRIVATE.matcher(fold(s)).find(); }
+
+    /** A page as it was before the assistant changed it. */
+    synchronized void keep(String name, String text) throws IOException {
+        File trash = new File(dir, "lixeira");
+        trash.mkdirs();
+        write(new File(trash, name + " (anterior).md"), text);
+    }
+
     /** Change the project page and log it; the page as it was goes to lixeira. */
     synchronized void editProject(String action, String text, String old) throws IOException {
         File f = page(PROJECT);

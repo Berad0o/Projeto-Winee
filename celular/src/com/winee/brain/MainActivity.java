@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     private Orb orb;
     private TextView status, peers, log;
     private Button mic;
+    private ModeButton night, fury;
     private ScrollView scroll;
     private View content;
     private Rest rest;
@@ -64,7 +65,14 @@ public class MainActivity extends Activity {
         version.setGravity(Gravity.CENTER);
         root.addView(version);
         orb = new Orb(this);
-        root.addView(orb, new LinearLayout.LayoutParams(-1, dp(210)));
+        FrameLayout head = new FrameLayout(this);
+        head.addView(orb);
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.VERTICAL);
+        night = mode(modes, true);
+        fury = mode(modes, false);
+        head.addView(modes, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        root.addView(head, new LinearLayout.LayoutParams(-1, dp(210)));
         status = label("", 18, TEXT);
         status.setGravity(Gravity.CENTER);
         root.addView(status);
@@ -218,6 +226,11 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code == 2) {
+            Log.add(r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED ? "Agenda liberada, só para leitura."
+                    : "Agenda não liberada. Para mudar: Configurações, Aplicativos, Winee, Permissões.");
+            return;
+        }
         if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) begin();
         else Log.add("Sem o microfone eu não consigo ouvir você.");
     }
@@ -245,6 +258,13 @@ public class MainActivity extends Activity {
         status.setText(new String[]{"Iniciando...", "Microfone desligado", "Ouvindo só pelo PC", "Ouvindo", "Um instante...",
                 "Ouvindo", "Fazendo...", "Falando"}[s.ordinal()]);
         orb.show(s);
+        night.show(b != null && b.night());
+        fury.show(b != null && b.fury());
+        if (Day.askCalendar) {
+            Day.askCalendar = false;
+            if (!getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())
+                requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 2);
+        }
         StringBuilder names = new StringBuilder();
         if (b != null && b.link != null)
             for (Link.Peer p : b.link.connected()) names.append(names.length() > 0 ? ", " : "").append(p.name);
@@ -361,6 +381,18 @@ public class MainActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         root.addView(r, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         return r;
+    }
+
+    private ModeButton mode(LinearLayout column, boolean moon) {
+        ModeButton m = new ModeButton(this, moon);
+        m.setOnClickListener(v -> {
+            BrainService b = brain();
+            if (b != null) b.setMode(moon ? "night" : "fury", !(moon ? b.night() : b.fury()), true);
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(46), dp(46));
+        p.setMargins(0, dp(5), 0, dp(5));
+        column.addView(m, p);
+        return m;
     }
 
     private Button button(LinearLayout row, String text, View.OnClickListener l) {

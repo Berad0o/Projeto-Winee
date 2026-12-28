@@ -76,14 +76,14 @@ public class Reminders extends BroadcastReceiver {
                 + (repeat.isEmpty() ? "" : ", repete: " + repeat) + " (id " + id + ")";
     }
 
-    private static String list(Context c) throws JSONException {
+    static synchronized String list(Context c) {
         List<JSONObject> all = sorted(c);
         if (all.isEmpty()) return "ok: nenhum lembrete nem timer marcado";
         long now = System.currentTimeMillis();
         StringBuilder b = new StringBuilder("ok:");
         for (JSONObject r : all)
-            b.append("\nid ").append(r.getInt("id")).append(": ").append(name(r)).append(", ").append(when(r.getLong("at")))
-                    .append(", faltam ").append(span(Math.max(0, r.getLong("at") - now) / 1000))
+            b.append("\nid ").append(r.optInt("id")).append(": ").append(name(r)).append(", ").append(when(r.optLong("at")))
+                    .append(", faltam ").append(span(Math.max(0, r.optLong("at") - now) / 1000))
                     .append(r.optString("repeat").isEmpty() ? "" : ", repete: " + r.optString("repeat"));
         return b.toString();
     }

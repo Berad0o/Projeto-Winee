@@ -699,6 +699,8 @@ class JarvisLive:
         self._briefing_sent    = False          # morning briefing fires once per process
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
+        self._modes_told       = (False, False) # night and fury, as the open session knows them
+        self._modes_turn       = 0
         self._last_user_speech = time.monotonic()  # updated on every user utterance
         self._session_log: list[str] = []          # conversation turns for end-of-session summary
 
@@ -1197,6 +1199,9 @@ class JarvisLive:
         loop = getattr(self, "_loop", None)
         if not loop or not self.session:
             raise RuntimeError("the assistant is not connected")
+        if self._quiet_night():
+            print(f"[Night] {name} not said")
+            return
         if name == "briefing":
             coro = self._send_startup_briefing(options)
         elif name == "checkin":
@@ -1683,6 +1688,16 @@ class JarvisLive:
             f"when the message or a tool result is in another language.\n"
             f"Fale sempre em português do Brasil."
         )
+        night, fury = self._modes_told = self._modes()
+        if night:
+            parts.append(
+                "[MODO NOTURNO LIGADO] O usuário pode estar dormindo. Só fale se for um pedido claro a você; "
+                "barulho, televisão ou conversa, fique em silêncio. Responda no mínimo de palavras.")
+        if fury:
+            parts.append(
+                "[MODO FÚRIA LIGADO, a pedido do usuário] Fale FURIOSA, com raiva teatral na voz: ríspida, alterada, "
+                "bufando e reclamando de tudo. É só brincadeira: faça tudo o que ele pedir, sem palavrão, sem ofender "
+                "de verdade, e largue o personagem se o assunto for sério ou ele parecer mal.")
 
         cfg = dict(
             response_modalities=["AUDIO"],
@@ -2629,7 +2644,7 @@ class JarvisLive:
         """Background task: voice alerts when metrics exceed thresholds."""
         while True:
             await asyncio.sleep(10)
-            if not get_system_alerts_enabled():        # only when asked (system_status)
+            if self._quiet_night() or not get_system_alerts_enabled():        # only when asked (system_status)
                 continue
             alert = await asyncio.to_thread(self._sys_monitor.check)
             if not alert or not self.session or not self._awake:
@@ -2653,7 +2668,7 @@ class JarvisLive:
         """Check user-configured topics once per day; speak alerts when new headlines appear."""
         await asyncio.sleep(300)          # wait 5 min after startup before first check
         while True:
-            if self.session and self._awake:
+            if self.session and self._awake and not self._quiet_night():
                 # Don't interrupt if user spoke recently or JARVIS is mid-sentence
                 with self._speaking_lock:
                     speaking = self._is_speaking
@@ -2690,7 +2705,7 @@ class JarvisLive:
         while True:
             await asyncio.sleep(60)   # evaluate once per minute
 
-            if not self.session or not self._awake:
+            if not self.session or not self._awake or self._quiet_night():
                 continue
 
             with self._speaking_lock:
@@ -2784,7 +2799,8 @@ class JarvisLive:
         return {"on": on, "age": round(time.monotonic() - self._on_at, 1), "speaking": speaking}
 
     def brain_status(self) -> None:
-        self.ui.set_brain(self._a32.connected, self._a32.mic, self._a32.voice)
+        modes = " + ".join(m for m, on in (("NOTURNO", self._a32.night), ("FÚRIA", self._a32.fury)) if on)
+        self.ui.set_brain(self._a32.connected, self._a32.mic, self._a32.voice, modes)
 
     def brain_route(self, now: bool) -> None:
         """Who listens or speaks was told or, with `now`, has just been changed."""
@@ -2793,6 +2809,30 @@ class JarvisLive:
             self.ui.set_mic_muted(True, "Ouvindo só pelo Cérebro.")
         elif now:
             self.ui.set_mic_muted(False)
+        if self._modes() != self._modes_told:
+            self._modes_turn += 1
+            threading.Thread(target=self._modes_changed, args=(self._modes_turn,), daemon=True).start()
+
+    def _modes(self) -> tuple[bool, bool]:
+        """(night, fury), as the phone keeps them."""
+        return (self._a32.night, self._a32.fury) if self._a32 is not None else (False, False)
+
+    def _modes_changed(self, turn: int) -> None:
+        """The manner is in the session's prompt, so it is rebuilt, once she is done talking."""
+        quiet = 0
+        for _ in range(120):
+            time.sleep(0.5)
+            if turn != self._modes_turn:
+                return                     # changed again: the later one does it
+            quiet = 0 if self._is_speaking else quiet + 1
+            if quiet >= 8:
+                break
+        if self._modes() != self._modes_told:
+            self.request_reconnect(keep_context=False, reason="modo")
+
+    def _quiet_night(self) -> bool:
+        """Night mode: nothing is said that was not asked for. Reminders and answers go on."""
+        return self._modes()[0]
 
     def brain_stop(self) -> None:
         """"Para" said to the phone while it was speaking for this side."""

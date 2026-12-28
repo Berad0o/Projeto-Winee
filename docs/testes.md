@@ -15,6 +15,9 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 | Celular reiniciado | Abriu sozinha em cerca de 2 minutos |
 | Timer de 20 segundos no A32 | Tocou menos de um décimo de segundo depois da hora |
 | Timer com Wi-Fi e dados desligados | Tocou na hora e avisou com a voz do próprio Android |
+| Modo Noturno no A32: a mesma pergunta sem e com o nome | Sem o nome, ficou em silêncio. Com "Winee", respondeu a hora certa |
+| Timer com o Modo Noturno ligado | Tocou e avisou por voz |
+| Listas por voz | 16 casos de adicionar, ver, tirar e esvaziar, sem falhas; no A32, o item chegou e saiu do Obsidian |
 | PIN falado no A32, com um PC simulado | Errado: avisou e nada foi feito. Certo: executou uma vez. O número não aparece no registro |
 
 ## Limites conhecidos
