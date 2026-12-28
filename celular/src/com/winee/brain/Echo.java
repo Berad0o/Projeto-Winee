@@ -22,8 +22,6 @@ final class Echo {
     private final short[] ring = new short[RING];
     private long written;
 
-    volatile float gain = 1;                   // the speaker's volume for her voice
-
     synchronized void played(byte[] pcm, int from, int bytes) {
         for (int i = from; i + 1 < from + bytes; i += 2)
             ring[(int) (written++ % RING)] = (short) ((pcm[i] & 255) | pcm[i + 1] << 8);
@@ -41,7 +39,7 @@ final class Echo {
             long k = (long) p;
             if (k + 1 >= written || k < written - RING + 2) continue;
             float f = (float) (p - k);
-            r[i] = (short) (gain * (ring[(int) (k % RING)] * (1 - f) + ring[(int) ((k + 1) % RING)] * f));
+            r[i] = (short) (ring[(int) (k % RING)] * (1 - f) + ring[(int) ((k + 1) % RING)] * f);
         }
         return r;
     }

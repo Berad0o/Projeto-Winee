@@ -19,7 +19,12 @@ final class Voice {
     private static final int RATE = 16000, BLOCK = 1600, OUT = 24000;
     private static final long TAIL = 700;                // the room still carries her voice
 
+    interface Over { void hear(short[] mic, short[] played); }
+
     private final Consumer<short[]> sound;
+    private final Over over;
+    private final Echo echo = new Echo();                 // here only lines up what is heard with what is playing
+    private volatile AudioTrack track;
     private final Consumer<String> trouble;
     private final Ears ears = new Ears();
     private final ArrayDeque<short[]> before = new ArrayDeque<>();     // the half second before a sentence was noticed
@@ -29,8 +34,9 @@ final class Voice {
     volatile boolean on, live;
     volatile long playEnd;
 
-    Voice(Consumer<short[]> sound, Consumer<String> trouble) {
+    Voice(Consumer<short[]> sound, Over over, Consumer<String> trouble) {
         this.sound = sound;
+        this.over = over;
         this.trouble = trouble;
         new Thread(this::listen, "Mic").start();
         new Thread(this::play, "Speaker").start();
@@ -47,7 +53,7 @@ final class Voice {
 
     void hush() {
         out.clear();
-        playEnd = 0;
+        playEnd = System.currentTimeMillis() - TAIL + 300;    // only what the speaker still holds is left in the room
         flush = true;
         out.add(new byte[0]);                             // wakes the speaker's thread, which empties it
     }
@@ -62,6 +68,7 @@ final class Voice {
                         AudioFormat.ENCODING_PCM_16BIT, Math.max(min, BLOCK * 8));
                 rec.startRecording();
                 if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IOException("microfone ocupado");
+                long frames = 0;
                 while (running) {
                     short[] b = new short[BLOCK];
                     for (int n = 0; n < BLOCK; ) {
@@ -69,7 +76,8 @@ final class Voice {
                         if (k <= 0) throw new IOException("o microfone parou");
                         n += k;
                     }
-                    block(b);
+                    block(b, System.currentTimeMillis() < playEnd + TAIL ? echo.position(rec, frames, BLOCK, track) : -1);
+                    frames += BLOCK;
                 }
             } catch (Exception e) {
                 if (running) trouble.accept(String.valueOf(e.getMessage()));
@@ -78,8 +86,14 @@ final class Voice {
         }
     }
 
-    private void block(short[] b) {
-        if (System.currentTimeMillis() < playEnd + TAIL) { ears.reset(); before.clear(); return; }
+    private void block(short[] b, double at) {
+        long now = System.currentTimeMillis();
+        if (now < playEnd + TAIL) {
+            ears.reset();
+            before.clear();
+            if (now < playEnd + 300) over.hear(b, echo.reference(at, b.length));      // with the microphone off too, like the button
+            return;
+        }
         if (!on) { ears.reset(); ears.learn(b); before.clear(); return; }
         Ears.Verdict v = ears.hear(b, () -> false);
         if (v == Ears.Verdict.HOLD) return;
@@ -103,6 +117,7 @@ final class Voice {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setBufferSizeInBytes(OUT / 2).build();
         t.play();
+        track = t;
         try {
             byte[] next = null;
             while (running) {
@@ -110,13 +125,20 @@ final class Voice {
                 next = null;
                 if (b == null) continue;
                 empty(t);
-                for (int i = 0; i < b.length && !flush; i += 960) t.write(b, i, Math.min(960, b.length - i));
+                for (int i = 0; i < b.length && !flush; i += 960) {
+                    int n = Math.min(960, b.length - i);
+                    echo.played(b, i, n);
+                    t.write(b, i, n);
+                }
                 if (empty(t)) continue;
                 next = out.poll(120, TimeUnit.MILLISECONDS);
-                if (next == null) t.write(new byte[OUT / 5], 0, OUT / 5);      // pushes the last piece out of the buffer
+                if (next == null) {                        // pushes the last piece out of the buffer
+                    echo.played(new byte[OUT / 5], 0, OUT / 5);
+                    t.write(new byte[OUT / 5], 0, OUT / 5);
+                }
             }
         } catch (InterruptedException ignored) {
-        } finally { t.release(); }
+        } finally { track = null; t.release(); }
     }
 
     private boolean empty(AudioTrack t) {
@@ -124,6 +146,7 @@ final class Voice {
         flush = false;
         t.pause();
         t.flush();
+        echo.flushed();
         t.play();
         return true;
     }

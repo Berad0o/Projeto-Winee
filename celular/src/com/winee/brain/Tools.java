@@ -74,8 +74,10 @@ final class Tools {
                 "action", "adicionar | ver | remover | limpar (só se pedirem para esvaziar a lista)",
                 "lista", "o nome, como Compras; Notas para anotações soltas; vazio em ver diz quais existem",
                 "itens", "os itens, separados por ponto e vírgula"));
-        out.put(fn("modo", "Liga ou desliga o modo noturno ou o modo fúria, no celular e no PC. Só quando ele pedir.",
-                "qual", "noturno | furia", "estado", "ligar | desligar; vazio só diz como estão"));
+        out.put(Modes.declaration(", no celular e no PC"));
+        out.put(fn("sobre_voce", "Como você mesma está agora: versão no celular, no PC e nos outros celulares, modos e horário "
+                + "automático, microfones, por onde sai a voz, uso de hoje, quem está conectado e o que está funcionando. Chame sempre que "
+                + "perguntarem algo sobre você, sua versão, seu limite de uso ou se algo seu funciona; nunca responda isso de memória."));
         out.put(fn("ligar_computador", "Liga um computador desligado, pela rede. Só envia o sinal: diga que "
                 + "enviou, nunca que ligou.", "device", "qual, pelo identificador; vazio para o PC Berad0o"));
         for (String id : computers()) {
@@ -142,7 +144,8 @@ final class Tools {
                 case "clima": return Day.weather(store, a.optString("cidade"), a.optString("mora_la").equals("sim"));
                 case "agenda": return Day.agenda(context, a.optString("dia").trim(), number(a.optString("dias"), 1));
                 case "lista": return Day.list(store, a.optString("action", "ver"), a.optString("lista"), a.optString("itens"));
-                case "modo": return mode(Store.fold(a.optString("qual")).trim(), a.optString("estado").trim());
+                case "modo": return ((BrainService) link.host).modes.tool(a);
+                case "sobre_voce": return about();
                 case "resumo_do_dia": return summary();
                 case "volume_celular": {
                     AudioManager m = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -181,23 +184,25 @@ final class Tools {
         try { return (int) Double.parseDouble(s.trim()); } catch (NumberFormatException e) { return otherwise; }
     }
 
-    private String mode(String which, String state) {
-        BrainService b = (BrainService) link.host;
-        if (state.isEmpty()) return "ok: modo noturno " + (b.night() ? "ligado" : "desligado") + "; modo fúria "
-                + (b.fury() ? "ligado" : "desligado");
-        if (!which.matches("noturno|furia") || !state.matches("ligar|desligar"))
-            return "failed: qual é noturno ou furia; estado é ligar ou desligar";
-        boolean on = state.equals("ligar");
-        b.setMode(which.equals("furia") ? "fury" : "night", on, false);
-        return "ok: modo " + which + (on ? " ligado" : " desligado") + ". " + (which.equals("noturno")
-                ? on ? "Confirme bem baixinho, em poucas palavras. Alarmes, lembretes e pedidos continuam funcionando."
-                        : "Confirme em poucas palavras."
-                : on ? "A partir de agora, " + FURY : "Volte agora ao tom calmo de sempre.");
-    }
+    /** What she must know of herself without asking. */
+    static final String HOW = "“Winee On” e “Winee Off” ligam e desligam o microfone. “Para” ou “parar”, dito enquanto você fala, faz "
+            + "você se calar na hora e voltar a ouvir, mesmo com o microfone desligado; quem cuida disso é o aplicativo. ";
 
-    static final String FURY = "fale FURIOSA, com raiva teatral na voz: ríspida, alterada, bufando e reclamando de tudo, "
-            + "como quem perdeu a paciência. É só brincadeira entre vocês: faça tudo o que ele pedir, sem palavrão, sem "
-            + "ofender de verdade, e largue o personagem na hora se o assunto for sério ou ele parecer mal.";
+    /** What is really so at this moment, of every part of her. */
+    String about() {
+        BrainService s = (BrainService) link.host;
+        StringBuilder b = new StringBuilder("ok. CÉREBRO (este celular): versão ").append(s.version()).append(", ligado há ")
+                .append(s.minutesOn()).append(" minutos; ").append(s.working()).append(".\nMODOS: ").append(s.modes.describe()).append(".\n");
+        Link.Peer pc = link.peer("pc");
+        b.append("PC: ").append(pc == null ? "desconectado; última versão vista: " + store.prefs.getString("version_pc", "desconhecida")
+                : "conectado, versão " + (pc.version.isEmpty() ? "antiga, de antes de ela se informar" : pc.version)).append(".\nMICROFONES E VOZ: ");
+        try { b.append(where().replaceFirst("^ok: ", "")); } catch (Exception e) { b.append("o PC não respondeu"); }
+        b.append(".\nUSO: ").append(s.usage.describe()).append(".\nOUTROS CELULARES CONECTADOS: ").append(s.guests.describe());
+        String next = Reminders.next(context);
+        b.append(".\nGUARDADO: ").append(store.facts("").size()).append(" fatos, ").append(store.pages().size()).append(" páginas em Minhas Memórias; ")
+                .append(next.isEmpty() ? "nenhum lembrete marcado" : next).append('.');
+        return b.toString();
+    }
 
     /** Each part on its own: one that fails does not take the others with it. */
     private String summary() {
@@ -299,10 +304,9 @@ final class Tools {
         }
         b.append(store.digest(8000, 1500));
         BrainService s = (BrainService) link.host;
-        if (s != null && s.night()) b.append("\nMODO NOTURNO LIGADO: ele pode estar dormindo. Só fale se for um pedido claro a "
-                + "você; barulho, televisão, ronco ou conversa, fique em silêncio. Responda baixo e no mínimo de palavras, "
-                + "sem comentários nem perguntas a mais.\n");
-        if (s != null && s.fury()) b.append("\nMODO FÚRIA LIGADO, a pedido dele. Vale acima do tom calmo: ").append(FURY).append("\n");
+        if (s != null) b.append("\nSOBRE VOCÊ MESMA\nVocê é a Winee Cérebro, versão ").append(s.version()).append(", neste celular; a versão do PC é outra. ")
+                .append(Modes.WHAT).append("Agora: ").append(s.modes.describe()).append(". ").append(HOW)
+                .append("Para o que pode mudar (versões, uso, microfones, conexões, se algo funciona), chame sobre_voce.\n").append(s.modes.prompt());
         return b.toString();
     }
 }

@@ -29,9 +29,11 @@ final class Rest extends View {
         invalidate();
     }
 
+    private static boolean fury() { BrainService b = BrainService.current; return b != null && b.fury(); }
+
     @Override protected void onDraw(Canvas c) {
         float d = getResources().getDisplayMetrics().density, cx = getWidth() * x, cy = getHeight() * y;
-        p.setColor(0xFF5A5470);
+        p.setColor(fury() ? 0xFF6E2A24 : 0xFF5A5470);
         p.setTextSize(44 * d);
         c.drawText(new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date()), cx, cy, p);
         BrainService b = BrainService.current;

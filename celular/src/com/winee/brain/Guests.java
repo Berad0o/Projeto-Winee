@@ -32,8 +32,9 @@ import java.util.concurrent.Executors;
  */
 final class Guests {
     private static final int CONNECTIONS = 12, TALKING = 3, FRAME = 64 * 1024;
-    private static final long IDLE = 45_000;             // quiet that closes the conversation: the quota is the owner's
+    private static final long IDLE = 45_000, IDLE_NIGHT = 20_000;   // quiet that closes the conversation: the quota is the owner's
 
+    private final BrainService brain;
     private final Store store;
     private final Profiles profiles;
     private final Set<Guest> here = ConcurrentHashMap.newKeySet();
@@ -42,7 +43,8 @@ final class Guests {
     private PrivateKey secret;
     private byte[] open;                                 // the public half: it is how their phones know this one again
 
-    Guests(Store store, Profiles profiles) {
+    Guests(BrainService brain, Store store, Profiles profiles) {
+        this.brain = brain;
         this.store = store;
         this.profiles = profiles;
         try {
@@ -95,6 +97,14 @@ final class Guests {
 
     private void out(String id) { for (Guest g : here) if (id.equals(g.profile)) g.wire.close(); }
 
+    /** Who is here, for the owner. */
+    String describe() {
+        StringBuilder b = new StringBuilder();
+        for (Guest g : here) b.append(b.length() > 0 ? "; " : "").append(g.profile == null ? "alguém sem perfil" : profiles.name(g.profile))
+                .append(" (aplicativo versão ").append(g.version).append(')');
+        return b.length() == 0 ? "nenhum" : b.toString();
+    }
+
     private int talking() { int n = 0; for (Guest g : here) if (g.live != null) n++; return n; }
 
     /** Someone filling the owner's Obsidian with profiles is stopped at ten an hour. */
@@ -117,17 +127,57 @@ final class Guests {
         private volatile int tools;
         private int modelAt;
         private long modelSince;
+        private String version = "antiga", shown = "";
+        private volatile boolean stale;                    // the modes changed: the open conversation has the old manner
+        private long warned;
+        private StopWord stopWord;
 
         Guest(Wire w) { wire = w; }
 
+        private boolean admin() { return profile != null && profiles.isAdmin(profile); }
+
+        private String payer() { return profile == null ? "" : admin() ? Usage.OWNER : profile; }
+
+        private boolean limited() { return !admin() && !brain.usage.guestsMay(); }
+
+        /** The owner's are the brain's own; without a profile there is nowhere to keep them. */
+        private final Modes own = new Modes() {
+            @Override JSONObject kept() { return profile == null ? new JSONObject() : profiles.modes(profile); }
+            @Override void keep(JSONObject m) { if (profile != null) profiles.modes(profile, m); }
+            @Override void changed(String which, boolean on) { stale = true; }
+        };
+
+        private Modes modes() { return admin() ? brain.modes : own; }
+
+        private void limitNote() {
+            if (System.currentTimeMillis() - warned < 10_000) return;
+            warned = System.currentTimeMillis();
+            note("o limite de uso de hoje, dividido entre todas as pessoas, acabou; a Winee volta a conversar às " + brain.usage.renews());
+        }
+
+        /** With each message, at least every 15 s: the hours of night mode, the limit and what the screen shows. */
+        private void look() {
+            if (profile != null && !admin()) own.tick();
+            long now = System.currentTimeMillis();
+            if (live != null && tools == 0 && !generating) {
+                boolean over = limited();
+                if (now - last > (modes().night() ? IDLE_NIGHT : IDLE) || (over || stale) && now - last > 1500) {
+                    if (stale) resume = null;
+                    hangUp();
+                    if (over) limitNote();
+                }
+            }
+            if (!screen().toString().equals(shown)) state();
+        }
+
         void run(JSONObject hello) throws Exception {
+            if (hello.optString("version").matches("[\\d.]{1,12}")) version = hello.optString("version");
             profile = profiles.byToken(hello.optString("token"));
             if (profile != null) { token = hello.optString("token"); Log.add("Perfil " + profiles.name(profile) + " conectado."); }
             state();
             while (true) {
                 JSONObject m = wire.receive(FRAME);
-                Live l = live;
-                if (l != null && tools == 0 && System.currentTimeMillis() - last > IDLE) hangUp();
+                look();
                 try { take(m); }
                 catch (IllegalArgumentException e) { note(e.getMessage()); }
             }
@@ -137,6 +187,7 @@ final class Guests {
             Live l;
             synchronized (this) { l = live; live = null; }
             if (l != null) l.close();
+            if (stopWord != null) stopWord.close();
             if (profile != null) Log.add("Perfil " + profiles.name(profile) + " desconectado.");
         }
 
@@ -151,13 +202,32 @@ final class Guests {
                             + "Termine perguntando exatamente: “Deseja iniciar a criação do seu perfil?”)", null);
                     break;
                 case "audio": {
-                    byte[] b = Base64.decode(m.optString("d"), 0);
-                    if (b.length < 2 || b.length > 16_000) break;
-                    short[] s = new short[b.length / 2];
-                    ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s);
-                    open(null, s);
+                    short[] s = sound(m.optString("d"));
+                    if (stopWord != null) stopWord.finished();
+                    if (s != null) open(null, s);
                     break;
                 }
+                case "over": {                             // heard while she speaks there: only "para" is looked for
+                    short[] s = sound(m.optString("d")), r = sound(m.optString("r"));
+                    if (s == null || r == null || s.length != r.length) break;
+                    if (stopWord == null) stopWord = brain.stopWord(new Echo(), this::hush);
+                    if (stopWord != null) stopWord.mic(s, r, 5);
+                    break;
+                }
+                case "mode":
+                    if (profile == null || !m.optString("which").matches("night|fury")) break;
+                    pressMode(m.optString("which"));
+                    break;
+                case "hours": {
+                    int from = number(m.optString("from")), to = number(m.optString("to"));
+                    if (profile != null && from < 1440 && to < 1440 && from != to || from < 0) modes().auto(from, to);
+                    stale = true;
+                    state();
+                    break;
+                }
+                case "usage": tell(new JSONObject().put("t", "usage").put("usage", admin() ? brain.usage.forOwner(profiles)
+                        : brain.usage.forGuest(payer()))); break;
+                case "notes": if (profile != null) tell(new JSONObject().put("t", "notes").put("pages", profiles.notes(profile))); break;
                 case "text": {
                     String s = m.optString("text").trim();
                     if (!s.isEmpty()) open(s.length() > 1000 ? s.substring(0, 1000) : s, null);
@@ -174,6 +244,36 @@ final class Guests {
                 case "logout": leave(); break;
                 default: break;
             }
+        }
+
+        private short[] sound(String s) {
+            byte[] b = Base64.decode(s, 0);
+            if (b.length < 2 || b.length > 16_000) return null;
+            short[] out = new short[b.length / 2];
+            ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out);
+            return out;
+        }
+
+        private int number(String s) { return s.matches("\\d{1,4}") ? Integer.parseInt(s) : -1; }
+
+        /** "Para", said there while she spoke. */
+        private void hush() {
+            dropping = generating;
+            last = System.currentTimeMillis();
+            try { tell(new JSONObject().put("t", "hush")); } catch (JSONException ignored) { }
+        }
+
+        private void pressMode(String which) {
+            boolean fury = which.equals(Modes.FURY);
+            if (admin()) brain.pressMode(which); else modes().set(which, !modes().on(which));
+            boolean on = modes().on(which);
+            hangUp();
+            resume = null;
+            stale = false;
+            state();
+            if (fury && !admin() && !modes().night() && !limited())
+                open(on ? "(A pessoa apertou o botão do modo fúria. Reaja com uma única frase curta, furiosa.)"
+                        : "(A pessoa desligou o modo fúria pelo botão. Diga uma única frase curta, já calma.)", null);
         }
 
         private static final String ASK = "Pergunte exatamente: “Qual senha será dada a esse perfil?” e diga que ela pode falar ou digitar na tela.";
@@ -227,10 +327,18 @@ final class Guests {
         }
 
         private void state() {
+            JSONObject s = screen();
+            shown = s.toString();
+            tell(s);
+        }
+
+        private JSONObject screen() {
             try {
-                tell(new JSONObject().put("t", "state").put("profile", profile == null ? "" : profiles.name(profile))
-                        .put("naming", naming).put("owner", profiles.owner()));
-            } catch (JSONException ignored) { }
+                Modes m = modes();
+                return new JSONObject().put("t", "state").put("profile", profile == null ? "" : profiles.name(profile))
+                        .put("naming", naming).put("owner", profiles.owner()).put("night", m.night()).put("fury", m.fury())
+                        .put("from", m.from()).put("to", m.to()).put("pct", admin() ? brain.usage.total() : brain.usage.guests());
+            } catch (JSONException e) { return new JSONObject(); }
         }
 
         private void note(String s) {
@@ -259,6 +367,7 @@ final class Guests {
         private Object talk;
 
         private synchronized void begin(String text, List<short[]> first) {
+            if (limited()) { limitNote(); tellLive(false); return; }
             String key = store.prefs.getString("gemini", "");
             String why = key.isEmpty() ? "a central ainda não está configurada"
                     : talking() >= TALKING ? "a Winee está conversando com muita gente agora; tente em um minuto" : null;
@@ -266,7 +375,7 @@ final class Guests {
             try {
                 String[] models = store.prefs.getString("model", "models/gemini-4-live").split(",");
                 if (modelAt >= models.length || modelAt > 0 && System.currentTimeMillis() - modelSince > 3_600_000) { modelAt = 0; resume = null; }
-                generating = dropping = false;
+                generating = dropping = stale = false;
                 last = System.currentTimeMillis();
                 Talk t = new Talk(text, first, resume, models.length);
                 talk = t;
@@ -324,6 +433,8 @@ final class Guests {
 
             @Override public void onSaid(String t) { synchronized (heard) { said.append(t); } }
 
+            @Override public void onUsage(long tokens) { brain.usage.add(payer(), tokens); }
+
             @Override public void onTurnComplete() { generating = dropping = false; lines(); }
 
             @Override public void onInterrupted() {
@@ -371,6 +482,7 @@ final class Guests {
                         }
                     }
                     android.util.Log.i("Winee", "conversa de perfil fechada: " + reason);
+                    if (reason.contains("quota")) brain.usage.refused();
                     if (reason.contains("quota")) note("a Winee atingiu o limite de uso por agora; tente mais tarde");
                     else if (!ready) note("não consegui conversar agora; tente de novo");
                     tellLive(false);
@@ -401,6 +513,9 @@ final class Guests {
                     "itens", "os itens, separados por ponto e vírgula"));
             a.put(Tools.fn("clima", "O tempo agora e nos próximos 7 dias.", "cidade", "a que a pessoa disser; senão, a cidade onde ela mora, se você souber; vazio só se não souber",
                     "mora_la", "sim, só quando ela acabou de dizer que mora nessa cidade"));
+            a.put(Modes.declaration(" desta pessoa"));
+            a.put(Tools.fn("sobre_voce", "Como você mesma está agora: versões, modos e horário automático, uso de hoje e o que está "
+                    + "funcionando. Chame sempre que perguntarem algo sobre você, sua versão, o limite de uso ou se algo seu funciona; nunca responda isso de memória."));
             a.put(Tools.fn("trocar_perfil", "Troca para outro perfil que já existe. Peça o nome e a senha antes de chamar.",
                     "nome", "o nome do outro perfil", "senha", "só a senha, exatamente como foi dita; números em algarismos, sem espaços"));
             a.put(Tools.fn("sair_do_perfil", "Sai do perfil neste celular, para criar outro ou deixar outra pessoa entrar. Só quando pedirem."));
@@ -421,6 +536,10 @@ final class Guests {
                 case "guardar_memoria": profiles.remember(id, a.optString("chave"), a.optString("valor")); return "ok. Se você já respondeu, não diga mais nada.";
                 case "esquecer_memoria": return profiles.forget(id, a.optString("chave")) ? "ok, esquecido" : "failed: não há fato com essa chave";
                 case "lista": return profiles.list(id, a.optString("action", "ver"), a.optString("lista"), a.optString("itens"));
+                case "modo": return modes().tool(a);
+                case "sobre_voce": return "ok. Aplicativo neste celular: versão " + version + ". Central (Winee Cérebro): versão " + brain.version()
+                        + ", " + brain.working() + ". Modos deste perfil: " + modes().describe() + ". Limite de uso, dividido entre todas as pessoas menos o administrador: "
+                        + (admin() ? "você é o administrador, sem limite; " + brain.usage.describe() : brain.usage.guests() + "% já usado hoje; volta a zero às " + brain.usage.renews()) + ".";
                 case "clima": {
                     String city = a.optString("cidade").trim();
                     if (profiles.isAdmin(id)) return Day.weather(store, city, false);
@@ -454,7 +573,10 @@ final class Guests {
                     + "3. Depois do ok, pergunte exatamente: “Qual senha será dada a esse perfil?” Pode falar ou digitar na tela. "
                     + "Ao ouvir a senha, chame definir_senha na hora.\nPARA ENTRAR: peça o nome e a senha e chame entrar_perfil. Você não "
                     + "sabe quais perfis existem.\n" + (naming.isEmpty() ? "" : "O nome " + naming + " já foi escolhido: falta só a senha.\n");
-            return common + "O perfil em uso é " + profiles.name(profile) + ". Se perguntarem qual perfil está logado, diga esse nome. Você só "
+            return common + "Você é o aplicativo Winee para celular, versão " + version + ", ligado à central Winee Cérebro, versão " + brain.version()
+                    + ". " + Modes.WHAT + "Agora: " + modes().describe() + ". " + Tools.HOW + (admin() ? "" : "O uso por dia tem um limite, dividido entre todas as "
+                    + "pessoas; o botão com a porcentagem mostra quanto já foi. ") + "Minhas Memórias, na tela, mostra o que você guardou. Para o que pode mudar, chame sobre_voce.\n"
+                    + modes().prompt() + "\nO perfil em uso é " + profiles.name(profile) + ". Se perguntarem qual perfil está logado, diga esse nome. Você só "
                     + "conhece este perfil: não sabe quem mais usa a Winee nem o que outras pessoas contaram, e não controla computadores "
                     + "daqui. Guarde com guardar_memoria, sem avisar, o que a pessoa contar de importante sobre si. As memórias dela ficam na "
                     + "central, e " + profiles.owner() + ", o administrador, também pode ler: diga isso se perguntarem.\n\nO QUE VOCÊ SABE SOBRE "

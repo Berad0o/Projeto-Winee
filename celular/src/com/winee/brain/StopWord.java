@@ -9,47 +9,65 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 
 /**
- * "Para" / "parar" said while she is speaking. The microphone hears her too, and
- * "para" is one of the commonest words she says, so what is being played is
- * recognised as well, moment by moment: a stop word counts only when she was not
- * saying one. Before that, Echo takes her voice out of the microphone.
+ * "Para" / "parar" said while she is speaking, always listened for, like "Winee On".
+ * The microphone hears her too, and "para" is one of the commonest words she says,
+ * so what is being played is recognised as well, moment by moment: a stop word
+ * counts only when she was not saying one and more is heard than what is usually left
+ * of her, or when it is far more. Before that, Echo takes her voice out of the microphone; what it was before
+ * is listened to as well, but believed only with someone talking over her. One for this phone, and one for each guest's while she
+ * speaks there; they share the model.
  */
 final class StopWord {
     private static final String GRAMMAR = "[\"para\",\"parar\",\"[unk]\"]";
-    private static final int WAIT = 3, AFTER = 10;           // blocks of 100 ms around a stop word of hers
+    private static final int WAIT = 2;                       // blocks of 100 ms for a word of hers to show up as such
+    private static Model shared;
+
+    private static synchronized Model model(String path) throws java.io.IOException {
+        if (shared == null) shared = new Model(path);
+        return shared;
+    }
 
     private static final class Sound {
-        final short[] mic; final double at;                  // no microphone: she finished
-        Sound(short[] mic, double at) { this.mic = mic; this.at = at; }
+        final short[] mic, ref; final int after;             // no microphone: she finished
+        Sound(short[] mic, short[] ref, int after) { this.mic = mic; this.ref = ref; this.after = after; }
     }
 
     private final BlockingQueue<Sound> queue = new ArrayBlockingQueue<>(200);
     private final Thread thread;
     private final Echo echo;
-    private volatile boolean active;
+    private volatile boolean active, broken;
+    private volatile long hersAt;
 
-    interface Volume { void lower(boolean on); }
-
-    /** Someone seems to talk over her: she lowers her voice for a moment, as a person would, and hears them better. */
-    private static final int LOW = 25, PAUSE = 40, KEPT = 30;
-    private final Volume volume;
+    // She does not lower her voice when someone talks over her: measured on the A32, the phone turns the
+    // quieter sound up again by itself, and the filter no longer knows how loud she is.
+    private static final int KEPT = 30;
+    private final double[] playing = new double[4];        // the room goes on sounding a little after she pauses
     private final double[] usual = new double[KEPT];       // how much of her is left after the filter, lately
-    private int seen, over, low, pause;
+    private int seen, over, blocks;
+    private final double[] lately = new double[7], loudly = new double[7];     // how far above the usual each of the last blocks was
 
     private void notice(short[] clean, short[] ref) {
-        double c = level(clean), share = c / (level(ref) + 200);
-        if (low > 0) { if (--low == 0) { volume.lower(false); pause = PAUSE; } return; }
-        if (pause > 0) pause--;
-        double[] s = Arrays.copyOf(usual, Math.min(seen, KEPT));
-        Arrays.sort(s);
-        over = s.length >= 8 && c > 300 && share > 3 * s[s.length / 2] ? over + 1 : 0;
+        playing[blocks % playing.length] = level(ref);
+        double c = level(clean), share = c / (most(playing) + 200);
+        double more = c > 60 && seen >= 8 ? share / (middle() + 1e-6) : 0;
+        lately[blocks % lately.length] = more;
+        loudly[blocks++ % loudly.length] = c > 250 ? more : 0;
+        over = seen >= 8 && c > 300 && share > 3 * middle() ? over + 1 : 0;
         if (over == 0 || over > 25) usual[seen++ % KEPT] = share;
-        if (over >= 2 && pause == 0) { low = LOW; volume.lower(true); android.util.Log.i("Winee", "para: alguem fala, voz mais baixa"); }
     }
 
-    private void loud() {
-        if (low > 0) volume.lower(false);
-        low = pause = over = 0;
+    private double middle() {
+        double[] s = Arrays.copyOf(usual, Math.min(seen, KEPT));
+        Arrays.sort(s);
+        return s[s.length / 2];
+    }
+
+    private static double most(double[] of) { double m = 0; for (double d : of) m = Math.max(m, d); return m; }
+
+    private void forget() {
+        over = 0;
+        Arrays.fill(lately, 0);
+        Arrays.fill(loudly, 0);
     }
 
     private static double level(short[] b) {
@@ -58,23 +76,27 @@ final class StopWord {
         return Math.sqrt(sum / Math.max(1, b.length));
     }
 
-    StopWord(String modelPath, Echo echo, Volume volume, Runnable onStop) {
+    StopWord(String modelPath, Echo echo, Runnable onStop) {
         this.echo = echo;
-        this.volume = volume;
         thread = new Thread(() -> loop(modelPath, onStop), "StopWord");
         thread.start();
     }
 
     void close() { thread.interrupt(); }
 
-    /** A block of the microphone and what was playing then (Echo.position). */
-    void mic(short[] pcm16k, double at) { active = true; queue.offer(new Sound(pcm16k, at)); }
+    /** A block of the microphone, what was playing then, and for how many blocks after a stop word of hers one is taken for it. */
+    void mic(short[] pcm16k, short[] ref, int after) { active = true; queue.offer(new Sound(pcm16k, ref, after)); }
 
     void finished() {
         if (!active) return;
         active = false;
-        queue.offer(new Sound(null, 0));
+        queue.offer(new Sound(null, null, 0));
     }
+
+    boolean works() { return !broken; }
+
+    /** She said one just now: another device that heard "para" heard her. */
+    boolean hers() { return System.currentTimeMillis() - hersAt < 1800; }
 
     private static final class Ear {
         final Recognizer r;
@@ -100,40 +122,47 @@ final class StopWord {
     }
 
     private void loop(String path, Runnable onStop) {
-        Ear mic = null, out = null;
-        try (Model model = new Model(path)) {
+        Ear mic = null, raw = null, out = null;
+        try {
+            Model model = model(path);
             short[] micLeft = {}, refLeft = {};              // the filter works on whole steps of its own
-            int hers = 0, waiting = 0;                       // blocks since she said one; until the user's counts
+            int hers = 0, waiting = 0, age = 0;                       // blocks since she said one; until the user's counts
             while (true) {
                 Sound s = queue.take();
                 boolean stop = false;
                 if (s.mic != null) {
-                    if (mic == null) { mic = new Ear(model); out = new Ear(model); hers = AFTER; waiting = 0; }
-                    short[] ref = echo.reference(s.at, s.mic.length);
-                    hers = out.hear(ref) ? 0 : hers + 1;
-                    short[] m = join(micLeft, s.mic), r = join(refLeft, ref);
+                    if (mic == null) { mic = new Ear(model); raw = new Ear(model); out = new Ear(model); hers = 99; waiting = age = 0; }
+                    age++;
+                    if (out.hear(s.ref)) { hers = 0; hersAt = System.currentTimeMillis(); } else hers++;
+                    short[] m = join(micLeft, s.mic), r = join(refLeft, s.ref);
                     int whole = m.length / Echo.B * Echo.B;
                     micLeft = Arrays.copyOfRange(m, whole, m.length);
                     refLeft = Arrays.copyOfRange(r, whole, r.length);
                     short[] played = Arrays.copyOf(r, whole), clean = echo.clean(Arrays.copyOf(m, whole), played);
                     notice(clean, played);
-                    boolean said = mic.hear(clean);
-                    if (said) android.util.Log.i("Winee", "para: ouvido, ela disse ha " + hers);
-                    if (said && hers >= AFTER) waiting = WAIT;
-                    if (hers == 0) waiting = 0;
+                    double someone = most(lately), loud = most(loudly);
+                    boolean loose = raw.hear(s.mic) && loud >= 4, said = mic.hear(clean) || loose;
+                    if (said) android.util.Log.i("Winee", "para: ouvido, ela disse ha " + hers + ", alguem " + Math.round(someone) + ", fila " + queue.size());
+                    boolean over = loud >= 5 && age > 40;      // the filter has settled, and this is far more than her
+                    if (said && (hers >= s.after && (someone >= 1.5 || seen < 8) || over)) waiting = WAIT;
+                    if (hers == 0 && !over) waiting = 0;
                     else if (waiting > 0) stop = --waiting == 0;
                 }
                 if ((s.mic == null || stop) && mic != null) {
                     mic.r.close();
+                    raw.r.close();
                     out.r.close();
-                    mic = out = null;
-                    loud();
+                    mic = raw = out = null;
+                    forget();
                 }
                 if (stop) onStop.run();
             }
         } catch (InterruptedException ignored) {
         } catch (Throwable e) {
+            broken = true;
             Log.add("O comando “para” não está disponível: " + e.getMessage());
+        } finally {
+            if (mic != null) { mic.r.close(); raw.r.close(); out.r.close(); }
         }
     }
 }

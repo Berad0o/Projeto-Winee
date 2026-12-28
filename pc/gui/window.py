@@ -55,7 +55,7 @@ from gui.theme import (
     _read_full_config,
     apply_ui_accent,
     current_palette,
-    retheme_all_widgets,
+    apply_look, retheme_all_widgets,
 )
 from gui.metrics import (
     _metrics,
@@ -126,7 +126,8 @@ class MainWindow(QMainWindow):
     _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _mic_mute_sig    = pyqtSignal(bool, str)  # microphone closed / opened by voice
-    _brain_sig       = pyqtSignal(bool, str, str, str)  # the phone's link: connected, mic, voice, modes
+    _brain_sig       = pyqtSignal(bool, str, str, str, str)  # the phone's link: connected, mic, voice, modes, hours
+    _usage_sig       = pyqtSignal(str)       # the day's use, as the phone tells it
     _video_close_sig = pyqtSignal()
     _video_mute_sig  = pyqtSignal(bool)
     _video_seek_sig  = pyqtSignal(float, bool)          # seconds, relative
@@ -456,6 +457,9 @@ class MainWindow(QMainWindow):
         self._video_close_sig.connect(self._on_video_close)
         self._mic_mute_sig.connect(self._on_mic_mute)
         self._brain_sig.connect(self._on_brain)
+        self._usage_sig.connect(self._show_usage)
+        self.on_usage = None
+        self._look = (False, False)          # night, fury: what the colours show now
         self._video_mute_sig.connect(self._on_video_mute)
         self._video_seek_sig.connect(self._on_video_seek)
         self._video_pause_sig.connect(self._on_video_pause)
@@ -2486,6 +2490,9 @@ class MainWindow(QMainWindow):
         b = dock.add_button(DockButton("chip", "MEMÓRIA"))
         b.setToolTip("O que a assistente lembra")
         b.clicked.connect(self._open_memory_panel)
+        self._usage_btn = dock.add_button(DockButton("%", "USO"))
+        self._usage_btn.setToolTip("Quanto do uso de hoje já foi, de 0% a 100%.")
+        self._usage_btn.clicked.connect(self._ask_usage)
         self._fs_btn = dock.add_button(DockButton("expand", "TELA"))
         self._fs_btn.setToolTip("Tela cheia  [F11]")
         self._fs_btn.clicked.connect(self._toggle_fullscreen)
@@ -3043,6 +3050,7 @@ class MainWindow(QMainWindow):
         old = current_palette()
         if apply_ui_accent(hex_color):
             retheme_all_widgets(old, current_palette())
+            self._look = (False, False)
 
     def _apply_name_update(self, name: str, user_name: str, ui_color: str = "",
                            voice: str = ""):
@@ -3098,7 +3106,7 @@ class MainWindow(QMainWindow):
     # ── Pop-ups: one at a time, always inside the window ─────────────────────
     _POPUP_TYPES = ("SetupOverlay", "CustomizeOverlay", "PluginManagerOverlay",
                     "AudioDeviceOverlay", "MemoryOverlay", "PluginSettingsOverlay",
-                    "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay")
+                    "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay", "UsageOverlay")
 
     def _popups(self) -> list:
         cw = self.centralWidget()
@@ -3289,8 +3297,32 @@ class MainWindow(QMainWindow):
         if self.on_mic_button:
             self.on_mic_button(self._muted)
 
-    def _on_brain(self, on: bool, mic: str, voice: str, modes: str):
+    def _ask_usage(self):
+        def ask():
+            try:
+                told = self.on_usage() if self.on_usage else ""
+            except Exception as e:
+                told = str(e)
+            self._usage_sig.emit(str(told))
+        threading.Thread(target=ask, daemon=True, name="Usage").start()
+
+    def _show_usage(self, told: str):
+        from gui.overlays import UsageOverlay
+        self._show_popup(UsageOverlay(told, parent=self.centralWidget()), UsageOverlay._OW, UsageOverlay._OH)
+
+    def _wear(self, night: bool, fury: bool):
+        if (night, fury) == self._look:
+            return
+        self._look = (night, fury)
+        old = current_palette()
+        apply_look((_read_full_config().get("ui_color") or "").strip(), night, fury)
+        retheme_all_widgets(old, current_palette())
+
+    def _on_brain(self, on: bool, mic: str, voice: str, modes: str, hours: str):
         self._row_mode.set_value(modes or "NORMAL", "PRI" if modes else "MUTED_C")
+        self._row_mode.setToolTip("Noturno e Fúria: ligados no celular ou por voz.\nNoturno automático: "
+                                  + (hours or "não programado") + ".")
+        self._wear("NOTURNO" in modes, "FÚRIA" in modes)
         self._brain = (on, mic, voice)
         self._row_brain.set_value("CONECTADO" if on else "DESLIGADO", "GREEN" if on else "MUTED_C")
         self._refresh_status_strip()

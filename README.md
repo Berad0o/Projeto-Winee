@@ -20,7 +20,7 @@ O celular continua funcionando com o computador desligado.
 | Recurso | Como funciona |
 |---|---|
 | **"Winee On" / "Winee Off"** | Liga e desliga o microfone por voz. Com ele desligado, a escuta é feita no próprio aparelho e nada é enviado à internet |
-| **"Para!"** | Interrompe a resposta no meio, sem confundir com o "para" que ela mesma diz |
+| **"Para!"** | Interrompe a resposta no meio, sem confundir com o "para" que ela mesma diz (em melhoria: por cima da voz dela, ainda falha com frequência) |
 | **Controle do PC pelo celular** | Abre programas, sites e abas, mexe em janelas e volume, mesmo com o microfone do PC desligado |
 | **YouTube Music** | Usa os botões da página já aberta no navegador e confere se a ação aconteceu |
 | **Escolha de quem ouve e quem fala** | PC, celular ou os dois, por voz, sem duas respostas ao mesmo tempo |
@@ -28,10 +28,11 @@ O celular continua funcionando com o computador desligado.
 | **Lembretes e timers** | Tocam no celular na hora marcada, com o PC desligado e até sem internet |
 | **Resumo do dia** | Tempo, agenda do Google, lembretes e estado do PC em uma resposta |
 | **Listas por voz** | "Anota leite na lista de compras" vai para uma página do Obsidian |
-| **Modo Noturno e Modo Fúria** | No primeiro, só responde se chamada pelo nome. O segundo é brincadeira: ela responde furiosa |
+| **Modo Noturno e Modo Fúria** | No primeiro, só responde se chamada pelo nome. Pode ligar sozinho no horário escolhido, e a tela fica quase preta. O segundo é brincadeira: ela responde furiosa e a tela fica vermelha |
+| **Uso do dia** | Mostra em porcentagem, por estimativa, quanto da API já foi usado. As outras pessoas dividem até 70%; o administrador não tem limite |
 | **PIN falado** | Pedido antes de desligar o PC e de outras ações perigosas. Quem confere é o programa, não o modelo de voz |
 | **Memória no Obsidian** | Responde usando as notas sem ninguém pedir, e anota em páginas próprias. PC e celular se sincronizam |
-| **Perfis** | Outras pessoas usam a Winee no próprio Android, com nome, senha e memórias separadas. O aplicativo tem 61 KB e nenhum segredo: a conversa é aberta pelo Cérebro |
+| **Perfis** | Outras pessoas usam a Winee no próprio Android, com nome, senha e memórias separadas. O aplicativo tem 77 KB e nenhum segredo: a conversa é aberta pelo Cérebro |
 | **Sempre ligada** | Reabre sozinha depois de travar ou de o celular reiniciar, com tela de descanso |
 
 <p>
@@ -60,7 +61,7 @@ Detalhes em [docs/arquitetura.md](docs/arquitetura.md).
 
 ## Desafios técnicos
 
-- **Interromper a própria fala.** O microfone também ouve a Winee, e "para" é uma palavra muito comum. Dois reconhecedores trabalham juntos, um no microfone e outro no som que está saindo, e o comando só vale se não foi ela quem disse.
+- **Interromper a própria fala.** O microfone também ouve a Winee, e "para" é uma palavra muito comum. Um filtro adaptativo tira a voz dela do microfone, um reconhecedor acompanha o som que está saindo, e o comando só vale se não foi ela quem disse.
 - **Cancelamento de eco próprio.** O do Android só funciona em modo de chamada e, no A32, silenciava o microfone. O aplicativo tem o seu, com filtro adaptativo no domínio da frequência.
 - **Sincronização sem "dono".** As memórias mudam dos dois lados. A junção compara com a última versão em comum e guarda uma cópia quando há conflito.
 - **Vários usuários sem misturar ninguém.** Quem decide o perfil é o Cérebro, não o modelo de voz: cada ferramenta só alcança o perfil que entrou com senha, mesmo se alguém pedir o contrário. Senhas viram hash com sal, e cinco erros seguidos bloqueiam por um tempo.

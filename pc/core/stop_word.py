@@ -2,9 +2,12 @@
 core/stop_word.py - "para" / "parar" said while she is speaking, recognised here.
 
 The microphone hears her too, and "para" is one of the commonest words she says.
-So two recognisers run side by side: one on the microphone, one on the sound
-being played. A stop word counts only when she was not saying one herself.
-Nothing leaves the computer, and it runs only while she speaks.
+So her voice is taken out of the microphone (core/echo_cancel) and the sound being
+played is recognised beside it: a stop word counts only when she was not saying one
+herself and more is heard than what is usually left of her, or when it is far more. The microphone as it came is
+listened to as well, but believed only with someone talking over her.
+Nothing leaves the computer, and it runs only while she speaks. It does not depend
+on the microphone being on: like "Winee On", it is always heard.
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ import queue
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Callable
 
@@ -49,6 +53,11 @@ class StopWord:
         self._on_stop, self._logger = on_stop, logger
         self._queue: queue.Queue = queue.Queue(maxsize=400)
         self.ready = False
+        self._hers_at = -99.0
+
+    def hers(self) -> bool:
+        """She said one just now: another device that heard "para" heard her."""
+        return time.monotonic() - self._hers_at < 2.0
 
     def start(self) -> bool:
         """Load the model (about a second). Never raises."""
@@ -90,29 +99,60 @@ class StopWord:
         self._put("end", None)
 
     def _loop(self) -> None:
-        mic = out = None
-        hers = 0.0
+        import numpy as np
+        from core.echo_cancel import Align, B, Echo
+        echo, align = Echo(16), Align()           # what they learned of the room stays from one answer to the next
+        usual, lately = deque(maxlen=60), deque(maxlen=12)
+        playing = deque(maxlen=6)                 # the room goes on sounding a little after she pauses
+        mic = raw = out = None
+        learned = 0
+        left = ref_left = np.zeros(0)
         while True:
             kind, at, sound = self._queue.get()
             try:
                 if kind == "end":
-                    mic = out = None
+                    mic = raw = out = None
                     continue
                 if mic is None:
-                    mic, out, hers = _Ear(self._vosk, self._model), _Ear(self._vosk, self._model), 0.0
+                    mic, raw, out = (_Ear(self._vosk, self._model) for _ in range(3))
+                    lately.clear()
+                    age = 0
                 if kind == "out":
-                    if out.hear(_to_16k(sound)):
-                        hers = at
-                elif mic.hear(sound.astype("int16").tobytes()) and not -_BEFORE <= at - hers <= _AFTER:
-                    mic = out = None
+                    sound = _to_16k(sound)
+                    align.played(at, sound.astype(float))
+                    if out.hear(sound.tobytes()):
+                        self._hers_at = at
+                    continue
+                age += 1
+                learned += 1
+                m = np.concatenate([left, sound])
+                r = np.concatenate([ref_left, align.reference(at, sound.astype(float))])
+                whole = len(m) // B * B
+                left, ref_left, played = m[whole:], r[whole:], r[:whole]
+                clean = echo.clean(m[:whole], played)
+                level = float(np.sqrt(np.mean(clean ** 2)))
+                playing.append(float(np.sqrt(np.mean(played ** 2))))
+                share = level / (max(playing) + 200)
+                usual.append(share)
+                middle = sorted(usual)[len(usual) // 2]
+                # Only once the filter knows what is playing: before that everything is "above the usual".
+                more = share / (middle + 1e-6) if level > 60 and len(usual) >= 15 and played.any() else 0
+                lately.append((more, more if level > 250 else 0))
+                someone, loud = (max(v) for v in zip(*lately))
+                loose = raw.hear(sound.astype(np.int16).tobytes()) and loud >= 4
+                said = mic.hear(np.clip(clean, -32000, 32000).astype(np.int16).tobytes()) or loose
+                over = loud >= 5 and age > 60 and learned > 160      # the filter has settled, and this is far more than her
+                hers = -_BEFORE <= at - self._hers_at <= _AFTER
+                if said and (over or not hers and (someone >= 1.5 or len(usual) < 15)):
+                    mic = raw = out = None
                     self._on_stop()
             except Exception as e:
                 self._logger(f"error: {e}")
-                mic = out = None
+                mic = raw = out = None
 
 
-def _to_16k(pcm: bytes) -> bytes:
+def _to_16k(pcm: bytes) -> np.ndarray:
     import numpy as np
     x = np.frombuffer(pcm[:len(pcm) // 2 * 2], dtype=np.int16)
     n = len(x) * 2 // 3
-    return np.interp(np.arange(n) * 1.5, np.arange(len(x)), x).astype(np.int16).tobytes()
+    return np.interp(np.arange(n) * 1.5, np.arange(len(x)), x).astype(np.int16)

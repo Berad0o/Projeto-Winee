@@ -809,8 +809,7 @@ class JarvisLive:
         self._mic_flush_until  = 0.0
         self._stop_word        = StopWord(self._on_stop_word, lambda m: print(f"[StopWord] {m}"))
         self.ui.on_mic_voice   = self._ui_mic_voice
-        if self._mic_voice_on:
-            self._start_mic_voice()
+        self._start_mic_voice()             # "para" is heard even with "Winee On" turned off
 
         # Restore the saved push-to-talk preference. Doing it here rather than
         # in __init__ means the hotkey thread only exists once there is a
@@ -831,7 +830,7 @@ class JarvisLive:
 
     def _start_mic_voice(self) -> None:
         def _load():
-            if not self._mic_voice.start():
+            if self._mic_voice_on and not self._mic_voice.start():
                 self.ui.write_log("ERR: “Winee On” e “Winee Off” indisponíveis — use F4 ou o botão do microfone.")
             if not self._stop_word.start():
                 self.ui.write_log("ERR: O comando “para” está indisponível — use ESC ou o botão PARAR.")
@@ -846,7 +845,11 @@ class JarvisLive:
     def _on_stop_word(self) -> None:
         """"Para" while she was speaking. From the detector's thread."""
         if self._a32_talking and self._a32 is not None:       # the phone's answer, heard here
-            threading.Thread(target=self._a32.ask, args=("parar", {}), daemon=True).start()
+            # Spoken by the phone itself, only it knows whether that was her own word.
+            ask = "parar" if self._is_speaking else "ouvi_para"
+            threading.Thread(target=self._a32.ask, args=(ask, {}), daemon=True).start()
+            if not self._is_speaking:
+                return
         self.interrupt()
 
     def _on_mic_voice(self, word: str) -> None:
@@ -1451,7 +1454,9 @@ class JarvisLive:
 
     def set_speaking(self, value: bool):
         with self._speaking_lock:
-            self._is_speaking = value
+            changed, self._is_speaking = self._is_speaking != value, value
+        if changed and self._a32 is not None:
+            self._a32.speaking(value)       # the phone listens for "para" too, wherever the user is
         if value:
             self._tail_until = 0.0
         else:
@@ -1681,7 +1686,7 @@ class JarvisLive:
             parts.append(f"O perfil em uso é {_user_name} ADM, o do administrador: se perguntarem qual perfil está logado, diga esse nome.\n")
         if mem_str:
             parts.append(mem_str)
-        from core import vault
+        from core import about, vault
         parts.append(vault.digest())
         parts.append(sys_prompt)
         # Last, so nothing above it (English prompt, memory) outweighs it.
@@ -1693,7 +1698,8 @@ class JarvisLive:
             f"when the message or a tool result is in another language.\n"
             f"Fale sempre em português do Brasil."
         )
-        night, fury = self._modes_told = self._modes()
+        night, fury, hours = self._modes_told = self._modes()
+        parts.append(about.prompt(night, fury, hours))
         if night:
             parts.append(
                 "[MODO NOTURNO LIGADO] O usuário pode estar dormindo. Só fale se for um pedido claro a você; "
@@ -2051,12 +2057,12 @@ class JarvisLive:
                 # agreement — but it depends on the listener's room, so it stays
                 # out until it can be tried on real hardware.
                 #
-                # Only "para" is listened for, on this computer, and only when the
-                # sound comes out of these speakers.
-                if (self._mic_voice_on and not (self._ptt_enabled and not self._ptt_held)
-                        and (self._a32 is None or self._a32_talking or self._a32.voice_goes()[0])):
-                    self._stop_word.feed_mic(indata)
+                # Only "para" is listened for, on this computer, always: with the
+                # microphone muted too, like "Winee On".
+                self._stop_word.feed_mic(indata)
                 return
+            if self._a32_talking:           # she may be speaking on the phone
+                self._stop_word.feed_mic(indata)
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.
@@ -2249,6 +2255,10 @@ class JarvisLive:
                             _SLICE = 2400
                             for _i in range(0, len(_audio_data), _SLICE):
                                 self.audio_in_queue.put_nowait(_audio_data[_i : _i + _SLICE])
+
+                    _used = getattr(response, "usage_metadata", None)
+                    if _used is not None and self._a32 is not None:
+                        self._a32.used(getattr(_used, "total_token_count", 0) or 0)
 
                     if response.server_content:
                         sc = response.server_content
@@ -2764,6 +2774,8 @@ class JarvisLive:
     def _on_a32_talking(self, on: bool) -> None:
         """From the link's thread: the phone started or ended a conversation."""
         self._a32_talking = on
+        if not on and not self._is_speaking:
+            self._stop_word.reset()
 
     # Called by core/a32_link from its own threads.
 
@@ -2805,7 +2817,7 @@ class JarvisLive:
 
     def brain_status(self) -> None:
         modes = " + ".join(m for m, on in (("NOTURNO", self._a32.night), ("FÚRIA", self._a32.fury)) if on)
-        self.ui.set_brain(self._a32.connected, self._a32.mic, self._a32.voice, modes)
+        self.ui.set_brain(self._a32.connected, self._a32.mic, self._a32.voice, modes, self._a32.hours)
 
     def brain_route(self, now: bool) -> None:
         """Who listens or speaks was told or, with `now`, has just been changed."""
@@ -2818,9 +2830,9 @@ class JarvisLive:
             self._modes_turn += 1
             threading.Thread(target=self._modes_changed, args=(self._modes_turn,), daemon=True).start()
 
-    def _modes(self) -> tuple[bool, bool]:
-        """(night, fury), as the phone keeps them."""
-        return (self._a32.night, self._a32.fury) if self._a32 is not None else (False, False)
+    def _modes(self) -> tuple[bool, bool, str]:
+        """(night, fury, the hours of the automatic night), as the phone keeps them."""
+        return (self._a32.night, self._a32.fury, self._a32.hours) if self._a32 is not None else (False, False, "")
 
     def _modes_changed(self, turn: int) -> None:
         """The manner is in the session's prompt, so it is rebuilt, once she is done talking."""
@@ -2842,6 +2854,11 @@ class JarvisLive:
     def brain_stop(self) -> None:
         """"Para" said to the phone while it was speaking for this side."""
         self.interrupt()
+
+    def brain_stop_heard(self) -> None:
+        """The phone heard "para" while this side was speaking: hers, or someone's?"""
+        if self._is_speaking and not self._stop_word.hers():
+            self._on_stop_word()
 
     def brain_hears(self) -> bool:
         """This computer's microphone is open for requests right now."""
@@ -3071,6 +3088,7 @@ class JarvisLive:
         try:
             from core.a32_link import A32Link
             self._a32 = A32Link(self._action_registry, self.ui, self._on_a32_talking, self.ui.write_log, self)
+            self.ui.on_usage = lambda: self._a32.ask("uso", {}, timeout=6)
             self._a32.start()
         except Exception as e:
             print(f"[A32] Disabled: {e}")

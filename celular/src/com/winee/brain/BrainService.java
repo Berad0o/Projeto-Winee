@@ -52,6 +52,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     private Tools tools;
     volatile Profiles profiles;
     volatile Guests guests;
+    volatile Usage usage;
+    private final long since = System.currentTimeMillis();
+    private volatile String speech = "";                 // where the Portuguese recogniser's files are
     private Wake wake;
     private volatile StopWord stopWord;
     private final Echo echo = new Echo();
@@ -124,23 +127,30 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         wifi = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE))
                 .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "winee:link");
         wifi.acquire();
+        usage = new Usage(getSharedPreferences("uso", MODE_PRIVATE));
         link = new Link(store);
         link.host = this;
         link.onPeers = () -> { watchPeers(); told = false; if (live == null && state != State.STARTING) set(rest()); changed(); };
         profiles = new Profiles(store, getSharedPreferences("perfis", MODE_PRIVATE));
-        link.guests = guests = new Guests(store, profiles);
+        link.guests = guests = new Guests(this, store, profiles);
         link.start();
         store.onChange = () -> {
             try { link.tellAll(new JSONObject().put("t", "changed")); } catch (Exception ignored) { }
         };
         tools = new Tools(this, store, link);
         new Thread(this::play, "Speaker").start();
+        Thread hours = new Thread(() -> {
+            try { while (running) { modes.tick(); Thread.sleep(10_000); } } catch (InterruptedException ignored) { }
+        }, "Hours");
+        hours.setDaemon(true);
+        hours.start();
         work.execute(() -> {
             try {
                 String path = model("modelo"), pt = model("modelo-pt");
                 if (!running) return;
                 wake = new Wake(path, this);
-                stopWord = new StopWord(pt, echo, this::lower, () -> { Log.add("Interrompida por voz."); stopTalking(); });
+                speech = pt;
+                stopWord = new StopWord(pt, echo, this::heardStop);
                 new Thread(this::listen, "Mic").start();
                 set(rest());
                 if (android.os.SystemClock.elapsedRealtime() < 5 * 60_000) announce("Cérebro iniciado.");   // the phone itself was turned on
@@ -180,6 +190,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     private void set(State s) {
         if (state == s) return;
+        android.util.Log.i("Winee", "estado: " + s);
         state = s;
         if (busy()) active = System.currentTimeMillis();
         getSystemService(NotificationManager.class).notify(1, notification());
@@ -213,7 +224,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         try {
             r.put("t", "route").put("mic", store.prefs.getString("route_mic", "todos"))
                     .put("voice", store.prefs.getString("route_voice", "auto")).put("now", now)
-                    .put("night", night()).put("fury", fury());
+                    .put("night", night()).put("fury", fury()).put("hours", modes.hours());
         } catch (org.json.JSONException ignored) { }
         return r;
     }
@@ -236,21 +247,35 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         changed();
     }
 
-    boolean night() { return store.prefs.getBoolean("night", false); }
+    final Modes modes = new Modes() {
+        @Override JSONObject kept() {
+            try {
+                String s = store.prefs.getString("modes", "");
+                return s.isEmpty() ? new JSONObject().put(NIGHT, store.prefs.getBoolean(NIGHT, false)).put(FURY, store.prefs.getBoolean(FURY, false))
+                        : new JSONObject(s);
+            } catch (org.json.JSONException e) { return new JSONObject(); }
+        }
+        @Override void keep(JSONObject m) {
+            store.prefs.edit().putString("modes", m.toString()).apply();
+            link.tellAll(route(false));
+            BrainService.this.changed();
+        }
+        @Override void changed(String which, boolean on) {
+            Log.add((which.equals(FURY) ? "Modo Fúria " : "Modo Noturno ") + (on ? "ligado." : "desligado."));
+        }
+    };
 
-    boolean fury() { return store.prefs.getBoolean("fury", false); }
+    boolean night() { return modes.night(); }
 
-    private String modes() { return night() + " " + fury(); }
+    boolean fury() { return modes.fury(); }
 
-    /** which: night or fury. By the button nothing else tells the open conversation, so a new one begins. */
-    void setMode(String which, boolean on, boolean button) {
-        if (store.prefs.getBoolean(which, false) == on) return;
-        store.prefs.edit().putBoolean(which, on).apply();
-        boolean fury = which.equals("fury");
-        Log.add((fury ? "Modo Fúria " : "Modo Noturno ") + (on ? "ligado." : "desligado."));
-        link.tellAll(route(false));
-        changed();
-        if (!button) return;
+    /** What the open conversation was told of itself. */
+    private String modes() { return night() + " " + fury() + " " + modes.hours(); }
+
+    /** By the button nothing else tells the open conversation, so a new one begins. */
+    void pressMode(String which) {
+        boolean on = !modes.on(which), fury = which.equals(Modes.FURY);
+        modes.set(which, on);
         work.execute(() -> {
             endSession();
             if (fury && !night()) type(on ? "(O usuário apertou o botão do modo fúria. Reaja com uma única frase curta, furiosa.)"
@@ -345,12 +370,50 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     @Override public void stopRemote() { silence(); }
 
+    long minutesOn() { return (System.currentTimeMillis() - since) / 60_000; }
+
+    /** Each piece by its name, and whether it is up. */
+    String working() {
+        String key = store.prefs.getString("gemini", "");
+        return "Winee On e Winee Off: " + (wake != null ? "funcionando" : "ainda carregando") + "; comando para: "
+                + (stopWord != null && stopWord.works() ? "funcionando" : "indisponível") + "; conversa pelo Gemini: "
+                + (key.isEmpty() ? "falta a chave, que vem do PC" : modelAt > 0 ? "funcionando com o modelo reserva" : "funcionando")
+                + "; Wi-Fi: " + (onWifi() ? "conectado" : "fora do ar");
+    }
+
+    @Override public void speaks(Link.Peer p, boolean on) { p.speaking = on; }
+
+    @Override public void used(long tokens) { usage.add(Usage.OWNER, tokens); changed(); }
+
+    /** "Para" was said here. When the PC is the one speaking, it knows whether that was her own word. */
+    private void heardStop() {
+        if (System.currentTimeMillis() < playEnd + 300 && (forPc || speaksOn("cerebro"))) {
+            Log.add("Interrompida por voz.");
+            stopTalking();
+        } else toPc("stop_heard", null);
+    }
+
+    StopWord stopWord(Echo e, Runnable onStop) { return speech.isEmpty() ? null : new StopWord(speech, e, onStop); }
+
+    String version() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return "?"; }
+    }
+
     @Override public String command(String name, JSONObject args) {
         String value = args.optString("value");
         if (!name.equals("estado")) acted();
         try {
             switch (name) {
                 case "estado": return hears() ? "on" : "off";
+                case "sobre_voce": return tools.about();
+                case "uso": return usage.forOwner(profiles).toString();
+                case "ouvi_para":                          // heard at the PC while this phone spoke
+                    StopWord mine = stopWord;
+                    if (mine != null && mine.hers()) return "status=ignored it was her own word";
+                    Log.add("Interrompida por voz.");
+                    stopTalking();
+                    return "status=done";
                 case "lembrete": case "lista": case "agenda": case "resumo_do_dia": case "modo": return tools.run(name, args);
                 case "volume": return "status=done " + tools.run("volume_celular", new JSONObject().put("percent", value));
                 case "parar": stopTalking(); return "status=done";
@@ -459,10 +522,13 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         StopWord stop = stopWord;
         if (ours) {
             ears.reset();
-            if (stop != null && here && now < playEnd + 300 && (forPc || speaksOn("cerebro"))) stop.mic(b, at);
+            // Always, like "Winee On": with this microphone off, with only the PC listening, and wherever she is heard.
+            if (stop != null && now < playEnd + 300) stop.mic(b, echo.reference(at, b.length), speaksOn("pc") ? 10 : 5);
+            else if (stop != null) stop.finished();
             return;
         }
-        if (stop != null) stop.finished();
+        Link.Peer pc = link.peer("pc");
+        if (stop != null) { if (pc != null && pc.speaking) stop.mic(b, new short[b.length], 0); else stop.finished(); }
         if (here) synchronized (session) {
             if (wake.feed(b)) {
                 fed += b.length;
@@ -602,12 +668,14 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     void type(String text) { work.execute(() -> startSession(-1, text)); }
 
-    /** The button, or "para". She falls silent and goes on listening. */
+    /** The button, or "para". She falls silent and goes on listening, at once. */
     void stopTalking() {
         dropping = generating;
         silence();
         if (tts != null) tts.stop();
-        playEnd = System.currentTimeMillis();
+        playEnd = System.currentTimeMillis() - TAIL + 350;     // only what the speaker still holds is left in the room
+        lastActivity = System.currentTimeMillis();
+        if (state == State.SPEAKING) set(live != null && hears() ? State.LISTENING : rest());
         toPc("audio_stop", null);
         if (forPc) toPc("stop", null);
         if (state == State.THINKING || state == State.CONNECTING) endSession();
@@ -734,6 +802,12 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             if (System.currentTimeMillis() < pinUntil) { pinHeard = true; pinHear(t); }
         }
 
+        @Override public void onUsage(long tokens) {
+            usage.add(Usage.OWNER, tokens);
+            android.util.Log.i("Winee", "uso: " + tokens + ", " + usage.total() + "%");
+            changed();
+        }
+
         @Override public void onSaid(String t) { synchronized (heard) { said.append(t); } }
 
         @Override public void onTurnComplete() {
@@ -801,6 +875,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             }
             long now = System.currentTimeMillis();
             // Gemini ends every connection after a while. Between sentences that is nobody's concern.
+            if (reason.contains("quota")) usage.refused();
             if (reason.contains("quota")) Log.add("A cota do Gemini acabou por agora.");
             else if (!ready || now < playEnd || now - lastActivity < 8000) Log.add("A conversa caiu: " + reason);
             else android.util.Log.i("Winee", "conversa fechada: " + reason);
@@ -843,13 +918,6 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         } finally {
             track.release();
         }
-    }
-
-    private void lower(boolean on) {
-        AudioTrack t = track;
-        if (t == null) return;
-        t.setVolume(on ? 0.3f : 1f);
-        echo.gain = on ? 0.3f : 1f;
     }
 
     /** Throws away what the speaker still holds, if it was told to stop. */

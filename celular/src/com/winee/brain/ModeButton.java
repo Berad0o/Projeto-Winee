@@ -8,15 +8,17 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.view.View;
 
-/** A small square with a drawing: the moon, or an angry red-haired face. It glows while its mode is on. */
+/** A small square with a drawing: the moon, an angry red-haired face, the clock of night mode's hours or the day's use. It glows while on. */
 final class ModeButton extends View {
-    private final boolean moon;
+    static final int MOON = 0, FACE = 1, CLOCK = 2, GAUGE = 3;
+    private final int kind;
+    private int percent = -1;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean on;
 
-    ModeButton(Context c, boolean moon) {
+    ModeButton(Context c, int kind) {
         super(c);
-        this.moon = moon;
+        this.kind = kind;
         setClickable(true);
         describe();
     }
@@ -28,18 +30,28 @@ final class ModeButton extends View {
         invalidate();
     }
 
+    /** The day's use, on the gauge. */
+    void percent(int p) {
+        if (percent == p) return;
+        percent = p;
+        describe();
+        invalidate();
+    }
+
     private void describe() {
-        setContentDescription((moon ? "Modo Noturno, " : "Modo Fúria, ") + (on ? "ligado" : "desligado"));
+        setContentDescription(kind == GAUGE ? "Uso de hoje" + (percent < 0 ? "" : ", " + percent + "%")
+                : kind == CLOCK ? "Horário do modo noturno, " + (on ? "programado" : "não programado")
+                : (kind == MOON ? "Modo Noturno, " : "Modo Fúria, ") + (on ? "ligado" : "desligado"));
     }
 
     @Override protected void onDraw(Canvas c) {
         float s = getWidth(), line = s * 0.025f;
-        int glow = moon ? 0xFFFFE9A0 : 0xFFFF3B1F;
+        int glow = kind == FACE ? 0xFFFF3B1F : 0xFFFFE9A0;
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF120B2E);
+        p.setColor(Skin.now.panel);
         c.drawRoundRect(line, line, s - line, s - line, s * 0.18f, s * 0.18f, p);
-        if (on) {
+        if (on && kind < CLOCK) {
             p.setShader(new RadialGradient(s / 2, s / 2, s * 0.52f, new int[]{glow & 0x00FFFFFF | 0xB0000000,
                     glow & 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
             c.drawRoundRect(line, line, s - line, s - line, s * 0.18f, s * 0.18f, p);
@@ -47,12 +59,40 @@ final class ModeButton extends View {
         }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(line * (on ? 1.8f : 1));
-        p.setColor(on ? glow : 0xFF6A3DFF);
+        p.setColor(on ? glow : Skin.now.accent);
         c.drawRoundRect(line, line, s - line, s - line, s * 0.18f, s * 0.18f, p);
         p.setStyle(Paint.Style.FILL);
+        if (kind == GAUGE) { gauge(c, s); return; }
         int layer = on ? -1 : c.saveLayerAlpha(0, 0, s, s, 110);
-        if (moon) moon(c, s); else face(c, s);
+        if (kind == MOON) moon(c, s); else if (kind == CLOCK) clock(c, s); else face(c, s);
         if (layer >= 0) c.restoreToCount(layer);
+    }
+
+    private void clock(Canvas c, float s) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(s * 0.05f);
+        p.setColor(on ? 0xFFFFF4C8 : 0xFFE4DEFF);
+        c.drawCircle(s / 2, s / 2, s * 0.27f, p);
+        c.drawLine(s / 2, s / 2, s / 2, s * 0.34f, p);
+        c.drawLine(s / 2, s / 2, s * 0.62f, s * 0.56f, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private void gauge(Canvas c, float s) {
+        float r = s * 0.33f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(s * 0.055f);
+        p.setColor(Skin.now.dim & 0x00FFFFFF | 0x50000000);
+        c.drawCircle(s / 2, s / 2, r, p);
+        p.setColor(percent >= 90 ? 0xFFFF4D4D : percent >= 70 ? 0xFFFFB547 : Skin.now.accent);
+        if (percent > 0) c.drawArc(s / 2 - r, s / 2 - r, s / 2 + r, s / 2 + r, -90, 3.6f * percent, false, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(s * (percent >= 100 ? 0.19f : 0.23f));
+        p.setColor(Skin.now.text);
+        c.drawText(percent < 0 ? "%" : percent + "%", s / 2, s * 0.58f, p);
     }
 
     private void moon(Canvas c, float s) {

@@ -2,6 +2,15 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.11, Cérebro 0.3.0 e aplicativo 0.2.0 (28/12/2026)
+- Uso do dia em porcentagem, em um botão pequeno, no celular e no PC. É uma estimativa: a API informa quanto cada resposta gastou, mas não quanto resta.
+- As outras pessoas dividem até 70% desse uso; o administrador não tem limite.
+- Modo Noturno com horário automático, por voz ou no relógio da tela. Os modos valem também para cada perfil nos outros celulares.
+- Tela avermelhada no Modo Fúria e quase preta no Modo Noturno, no celular e no PC.
+- Ela sabe a própria versão, o que cada modo faz, os horários programados e o que está funcionando.
+- "Minhas Memórias" em cartões, com busca e páginas formatadas.
+- "Para" é ouvido em todos os aparelhos, mesmo com o microfone desligado, e a voz dela é retirada do som também no PC. Ainda falha: em som gravado no A32, reconheceu menos da metade dos "para" ditos por cima da voz dela, e nenhum no último teste em voz alta. O botão Parar continua valendo.
+
 ## PC 0.1.10, Cérebro 0.2.0 e aplicativo 0.1.0 (28/12/2026)
 - Novo aplicativo para os celulares de outras pessoas. Ele se apresenta, cria o perfil por voz ou por escrito e pede uma senha.
 - Cada perfil tem as próprias memórias e listas. O administrador vê os perfis no Cérebro, troca senhas e apaga.

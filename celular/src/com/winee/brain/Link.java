@@ -60,6 +60,10 @@ final class Link {
         boolean hears();
         void playRemote(byte[] pcm24k);
         void stopRemote();
+        /** It is speaking aloud there, or stopped. */
+        void speaks(Peer p, boolean on);
+        /** Its own conversation cost this much. */
+        void used(long tokens);
         /** A command from a computer; returns what to tell it. */
         String command(String name, JSONObject args);
     }
@@ -189,6 +193,7 @@ final class Link {
             p.id = id;
             p.name = hello.optString("name", id);
             p.mac = hello.optString("mac");
+            p.version = hello.optString("version");
             p.tools = hello.optJSONArray("tools");
             settings(hello.optJSONObject("settings"));
             // Kept, so a moment without network does not make the assistant forget what it can do.
@@ -197,6 +202,7 @@ final class Link {
             if (other) store.prefs.edit().putString("tools_" + id, offers).putString("name_" + id, p.name).apply();
             if (!p.mac.isEmpty())
                 store.prefs.edit().putString("mac_" + id, p.mac).putString("name_" + id, p.name).apply();
+            if (!p.version.isEmpty()) store.prefs.edit().putString("version_" + id, p.version).apply();
             Peer old = peers.put(id, p);
             if (old != null) old.close();
             if (other) toolsVersion++;
@@ -254,6 +260,8 @@ final class Link {
             case "audio":
                 if (host != null) host.playRemote(android.util.Base64.decode(m.optString("d"), 0));
                 break;
+            case "speaking": if (host != null) host.speaks(p, m.optBoolean("on")); break;
+            case "used": if (host != null) host.used(m.optLong("tokens")); break;
             case "audio_stop": if (host != null) host.stopRemote(); break;
             case "call":
                 new Thread(() -> {
@@ -284,7 +292,8 @@ final class Link {
         final java.util.concurrent.ArrayBlockingQueue<JSONObject> claims =
                 new java.util.concurrent.ArrayBlockingQueue<>(4);
         private final AtomicInteger calls = new AtomicInteger();
-        String id, name = "", mac = "";
+        String id, name = "", mac = "", version = "";
+        volatile boolean speaking;
         JSONArray tools;
 
         Peer(Socket s) { super(s, true); }

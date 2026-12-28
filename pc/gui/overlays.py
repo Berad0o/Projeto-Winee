@@ -745,6 +745,72 @@ class ConfirmBanner(_HudOverlay):
         no.setFocus()
 
 
+class UsageOverlay(_HudOverlay):
+    """The day's use, 0 to 100%, as the phone (Usage.java) counts it."""
+    _OW, _OH = 420, 430
+
+    def __init__(self, told: str, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"UsageOverlay {{ background: {C.PANEL}; border: 1px solid {C.BORDER_B}; }}")
+        try:
+            use = json.loads(told)
+            use["pct"]
+        except (ValueError, TypeError, KeyError):
+            use = None
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 18)
+        lay.setSpacing(8)
+        lay.addWidget(self._text("USO DE HOJE", 11, C.TEXT_MED, True))
+        if use is None:
+            lay.addWidget(self._text("O celular (Cérebro) é quem faz essa conta, e ele não respondeu. "
+                                     "Confira se está conectado.", 10, C.TEXT))
+        else:
+            big = self._text(f"{int(use['pct'])}%", 34, C.WHITE, True)
+            big.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(big)
+            lay.addWidget(self._bar(int(use["pct"]), 10))
+            for r in (use.get("rows") or [])[:8]:
+                note = f"  ({r['note']})" if r.get("note") else ""
+                lay.addWidget(self._text(f"{r.get('name', '')}: {r.get('pct', 0)}%{note}", 9, C.TEXT))
+                lay.addWidget(self._bar(int(r.get("pct", 0)), 4))
+            lay.addWidget(self._text(str(use.get("foot", "")), 8, C.TEXT_MED))
+        lay.addStretch()
+        close = QPushButton("FECHAR")
+        close.setFixedHeight(30)
+        close.setFont(hud_font(9, QFont.Weight.Bold))
+        close.setCursor(Qt.CursorShape.PointingHandCursor)
+        close.setStyleSheet(f"QPushButton {{ background: transparent; color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }}"
+                            f"QPushButton:hover {{ border-color: {C.PRI}; }}")
+        close.clicked.connect(self._do_close)
+        lay.addWidget(close)
+
+    def _do_close(self):
+        self.close()
+
+    @staticmethod
+    def _text(s: str, size: int, colour: str, bold: bool = False) -> QLabel:
+        t = QLabel(s)
+        t.setTextFormat(Qt.TextFormat.PlainText)       # names come from other people's phones
+        t.setWordWrap(True)
+        t.setFont(hud_font(size, QFont.Weight.Bold) if bold else hud_font(size))
+        t.setStyleSheet(f"color: {colour}; background: transparent;")
+        return t
+
+    @staticmethod
+    def _bar(pct: int, height: int) -> QProgressBar:
+        b = QProgressBar()
+        b.setRange(0, 100)
+        b.setValue(max(0, min(100, pct)))
+        b.setTextVisible(False)
+        b.setFixedHeight(height)
+        fill = C.RED if pct >= 90 else C.AMB if pct >= 70 else C.PRI
+        b.setStyleSheet(f"QProgressBar {{ background: {C.BAR_BG}; border: none; }}"
+                        f"QProgressBar::chunk {{ background: {fill}; }}")
+        return b
+
+
 class AudioDeviceOverlay(_HudOverlay):
     """Choose which microphone JARVIS listens to and which speakers it uses.
 

@@ -218,6 +218,34 @@ final class Profiles {
 
     private void save(String id, JSONObject p) { prefs.edit().putString(id, p.toString()).commit(); }
 
+    // ── modes, and the pages for their own screen ──────────────────────────
+
+    synchronized JSONObject modes(String id) {
+        JSONObject p = get(id), m = p == null ? null : p.optJSONObject("modes");
+        return m == null ? new JSONObject() : m;
+    }
+
+    synchronized void modes(String id, JSONObject m) {
+        JSONObject p = get(id);
+        if (p != null) try { save(id, p.put("modes", m)); } catch (JSONException ignored) { }
+    }
+
+    /** What is this person's to read: their own folder, or everything for the owner. Short of a frame's limit. */
+    JSONArray notes(String id) throws Exception {
+        JSONArray out = new JSONArray();
+        String mine = folder(name(id));
+        int room = 300_000;
+        for (String path : isAdmin(id) ? store.allPages() : store.allPages().stream().filter(p -> p.startsWith(mine))
+                .collect(java.util.stream.Collectors.toList())) {
+            String text = Store.redact(store.readPage(path));
+            if (text.length() > 30_000) text = text.substring(0, 30_000) + "\n\n(continua no Obsidian)";
+            if ((room -= text.length() + path.length()) < 0) break;
+            // Under their own name, not under the owner's folders.
+            out.put(new JSONObject().put("path", isAdmin(id) ? path : path.substring(mine.length())).put("text", text));
+        }
+        return out;
+    }
+
     // ── what each one told her ──────────────────────────────────────────────
 
     private static String folder(String name) { return DIR + name + "/"; }

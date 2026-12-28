@@ -359,6 +359,9 @@ class A32Link:
         self._host = host
         self.mic, self.voice = "todos", "auto"
         self.night = self.fury = False           # the phone's modes; kept while it is away
+        self.hours = ""                          # when night mode comes by itself: "das 00:00 às 08:00"
+        self._tokens = 0                         # this side's use, not told to the phone yet
+        self._extra: queue.Queue = queue.Queue()
         self._routed = threading.Event()
         self._sound: queue.Queue = queue.Queue()
         self._on_talking = on_talking or (lambda on: None)
@@ -422,6 +425,30 @@ class A32Link:
         finally:
             self._asked.pop(n, None)
 
+    def speaking(self, on: bool) -> None:
+        """This side began or ended speaking aloud. Never blocks."""
+        self._extra.put({"t": "speaking", "on": bool(on)})
+
+    def used(self, tokens: int) -> None:
+        """What an answer here cost. The phone adds it up; while it is away it waits here."""
+        self._tokens += int(tokens)
+        self._extra.put(None)
+
+    def _send_extra(self) -> None:
+        while True:
+            m, wire = self._extra.get(), self._wire
+            if wire is None:
+                continue
+            try:
+                if m is not None:
+                    wire.send(m)
+                n = self._tokens
+                if n:
+                    wire.send({"t": "used", "tokens": n})
+                    self._tokens -= n
+            except Exception as e:
+                print(f"[A32] not sent: {type(e).__name__}: {e}")
+
     def sound(self, pcm: bytes) -> None:
         """24 kHz int16 speech for the phone's speaker. Never blocks."""
         self._sound.put(pcm)
@@ -456,6 +483,7 @@ class A32Link:
         global current
         current = self
         threading.Thread(target=self._send_sound, daemon=True, name="A32Sound").start()
+        threading.Thread(target=self._send_extra, daemon=True, name="A32Extra").start()
         threading.Thread(target=self._loop, daemon=True, name="A32Link").start()
 
     # -- connecting ------------------------------------------------------------
@@ -492,7 +520,8 @@ class A32Link:
                 return False
             local = wire.sock.getsockname()[0]
             mac = next((m for ip, m in _local_addresses() if ip == local), "")
-            wire.send({"t": "hello", "name": NAME, "mac": mac,
+            from core.about import version
+            wire.send({"t": "hello", "name": NAME, "mac": mac, "version": version(),
                        "tools": self._declarations(), "settings": _settings()})
             hello = wire.receive()
             addrs = [host] + [a for a in hello.get("addrs", []) if a != host]
@@ -531,6 +560,7 @@ class A32Link:
         elif kind == "route":
             self.mic, self.voice = str(m.get("mic") or "todos"), str(m.get("voice") or "auto")
             self.night, self.fury = bool(m.get("night")), bool(m.get("fury"))
+            self.hours = str(m.get("hours") or "")
             self._routed.set()
             self._tell("brain_route", bool(m.get("now")))
         elif kind == "heard":
@@ -541,6 +571,8 @@ class A32Link:
             self._tell(f"brain_{kind}")
         elif kind == "stop":
             self._tell("brain_stop")
+        elif kind == "stop_heard":
+            self._tell("brain_stop_heard")
         elif kind == "result":
             answer = self._asked.get(m.get("id"))
             if answer is not None:

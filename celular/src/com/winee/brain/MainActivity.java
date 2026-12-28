@@ -6,7 +6,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -30,11 +29,10 @@ import java.util.List;
 
 /** The screen: what the brain is doing, the microphone, pairing and the notes. */
 public class MainActivity extends Activity {
-    private static final int BG = 0xFF06040F, ACCENT = 0xFF6A3DFF, TEXT = 0xFFE4DEFF, DIM = 0xFF9A8FD0;
     private Orb orb;
     private TextView status, peers, log;
     private Button mic;
-    private ModeButton night, fury;
+    private ModeButton night, fury, hours, gauge;
     private ScrollView scroll;
     private View content;
     private Rest rest;
@@ -45,32 +43,34 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        Skin.as(root, Skin.Role.BACK);
         root.setPadding(dp(18), dp(14), dp(18), dp(14));
 
-        TextView title = label("W I N E E", 22, TEXT);
+        TextView title = label("W I N E E", 22, Skin.Role.TEXT);
         title.setGravity(Gravity.CENTER);
         root.addView(title);
-        TextView version = label("Versão Celular: " + version(), 12, DIM);
+        TextView version = label("Versão Celular: " + version(), 12, Skin.Role.DIM);
         version.setGravity(Gravity.CENTER);
         root.addView(version);
         orb = new Orb(this);
         FrameLayout head = new FrameLayout(this);
         head.addView(orb);
-        LinearLayout modes = new LinearLayout(this);
+        LinearLayout modes = new LinearLayout(this), small = new LinearLayout(this);
         modes.setOrientation(LinearLayout.VERTICAL);
-        night = mode(modes, true);
-        fury = mode(modes, false);
+        small.setOrientation(LinearLayout.VERTICAL);
+        night = mode(modes, ModeButton.MOON, w -> w.pressMode(Modes.NIGHT));
+        fury = mode(modes, ModeButton.FACE, w -> w.pressMode(Modes.FURY));
+        gauge = mode(small, ModeButton.GAUGE, w -> Panels.usage(this, w.usage.forOwner(w.profiles)));
+        hours = mode(small, ModeButton.CLOCK, w -> Panels.hours(this, w.modes.from(), w.modes.to(), (from, to) -> w.modes.auto(from, to)));
         head.addView(modes, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        head.addView(small, new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(210)));
-        status = label("", 18, TEXT);
+        status = label("", 18, Skin.Role.TEXT);
         status.setGravity(Gravity.CENTER);
         root.addView(status);
-        peers = label("", 13, DIM);
+        peers = label("", 13, Skin.Role.DIM);
         peers.setGravity(Gravity.CENTER);
         peers.setPadding(0, dp(4), 0, dp(12));
         root.addView(peers);
@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
         button(row, "Perfis", v -> showProfiles());
 
         scroll = new ScrollView(this);
-        log = label("", 13, DIM);
+        log = label("", 13, Skin.Role.DIM);
         log.setTextIsSelectable(true);
         scroll.addView(log);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -105,10 +105,11 @@ public class MainActivity extends Activity {
         rest.setVisibility(View.GONE);
         rest.setOnClickListener(v -> wake());
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(BG);
+        Skin.as(frame, Skin.Role.BACK);
         frame.addView(root);
         frame.addView(rest);
         setContentView(frame);
+        Skin.now.wear(this, frame);
         opened(getIntent());
         begin();
     }
@@ -252,11 +253,16 @@ public class MainActivity extends Activity {
         mic.setText(muted || elsewhere ? "Ligar microfone" : "Desligar microfone");
         status.setText(new String[]{"Iniciando...", "Microfone desligado", "Ouvindo só pelo PC", "Ouvindo", "Um instante...",
                 "Ouvindo", "Fazendo...", "Falando"}[s.ordinal()]);
-        orb.show(s == BrainService.State.MUTED || elsewhere ? Orb.OFF : s == BrainService.State.LISTENING
-                        || s == BrainService.State.WAITING ? Orb.EARS : ACCENT,
+        boolean dark = b != null && b.night(), red = b != null && b.fury();
+        Skin skin = Skin.of(dark, red);
+        if (skin != Skin.now) skin.wear(this, (View) content.getParent());
+        orb.show(s == BrainService.State.MUTED || elsewhere ? skin.off : s == BrainService.State.LISTENING
+                        || s == BrainService.State.WAITING ? skin.ears : skin.accent,
                 s.ordinal() >= BrainService.State.CONNECTING.ordinal(), s == BrainService.State.SPEAKING);
-        night.show(b != null && b.night());
-        fury.show(b != null && b.fury());
+        night.show(dark);
+        fury.show(red);
+        hours.show(b != null && b.modes.from() >= 0);
+        gauge.percent(b == null || b.usage == null ? -1 : b.usage.total());
         if (Day.askCalendar) {
             Day.askCalendar = false;
             if (!getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())
@@ -280,7 +286,7 @@ public class MainActivity extends Activity {
 
     private void showCode() {
         if (brain() == null || brain().link == null) return;
-        TextView t = label(brain().link.newCode(), 26, ACCENT);
+        TextView t = label(brain().link.newCode(), 26, Skin.Role.TEXT);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(10), dp(24), dp(10), dp(10));
         dialog().setTitle("Código de pareamento").setView(t)
@@ -293,17 +299,12 @@ public class MainActivity extends Activity {
 
     private void showPages() {
         Store store = Store.get(this);
-        List<String> pages = store.allPages();
-        String[] names = new String[pages.size()];
-        for (int i = 0; i < names.length; i++) {
-            String p = pages.get(i);
-            names[i] = p.substring(p.lastIndexOf('/') + 1, p.length() - 3);
-        }
-        AlertDialog.Builder d = dialog().setTitle("Minhas Memórias").setNegativeButton("Fechar", null)
-                .setPositiveButton("Nova página", (x, w) -> newPage());
-        if (names.length == 0) d.setMessage("As páginas chegam quando o PC se conectar.");
-        else d.setItems(names, (x, i) -> edit(pages.get(i)));
-        d.show();
+        Panels.notes(this, new Panels.Notes() {
+            @Override public List<String> pages() { return store.allPages(); }
+            @Override public String read(String path) { try { return store.readPage(path); } catch (IOException e) { return "Não abri a página: " + e.getMessage(); } }
+            @Override public Runnable create() { return MainActivity.this::newPage; }
+            @Override public Runnable edit(String path) { return () -> MainActivity.this.edit(path); }
+        });
     }
 
     private void newPage() {
@@ -398,19 +399,17 @@ public class MainActivity extends Activity {
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private TextView label(String s, int size, int colour) {
+    private TextView label(String s, int size, Skin.Role role) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(size);
-        t.setTextColor(colour);
-        return t;
+        return Skin.as(t, role);
     }
 
     private EditText field(String hint) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setTextColor(TEXT);
-        e.setHintTextColor(DIM);
+        Skin.as(e, Skin.Role.TEXT);
         e.setTextSize(16);
         e.setPadding(dp(14), dp(8), dp(14), dp(8));
         return e;
@@ -418,16 +417,14 @@ public class MainActivity extends Activity {
 
     private LinearLayout row(LinearLayout root) {
         LinearLayout r = new LinearLayout(this);
+        r.setBaselineAligned(false);              // a label of two lines would push its button down
         root.addView(r, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         return r;
     }
 
-    private ModeButton mode(LinearLayout column, boolean moon) {
-        ModeButton m = new ModeButton(this, moon);
-        m.setOnClickListener(v -> {
-            BrainService b = brain();
-            if (b != null) b.setMode(moon ? "night" : "fury", !(moon ? b.night() : b.fury()), true);
-        });
+    private ModeButton mode(LinearLayout column, int kind, java.util.function.Consumer<BrainService> press) {
+        ModeButton m = new ModeButton(this, kind);
+        m.setOnClickListener(v -> { if (brain() != null && brain().guests != null) press.accept(brain()); });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(46), dp(46));
         p.setMargins(0, dp(5), 0, dp(5));
         column.addView(m, p);
@@ -438,15 +435,10 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextColor(TEXT);
         b.setTextSize(14);
         b.setStateListAnimator(null);
         b.setPadding(0, 0, 0, 0);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF120B2E);
-        g.setStroke(dp(1), ACCENT);
-        g.setCornerRadius(dp(8));
-        b.setBackground(g);
+        Skin.as(b, Skin.Role.BUTTON);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(50), 1);
         p.setMargins(dp(4), dp(4), dp(4), dp(4));

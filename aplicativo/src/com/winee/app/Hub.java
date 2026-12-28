@@ -46,7 +46,10 @@ final class Hub {
     private volatile boolean running = true;
     private volatile Wire wire;
 
-    Hub(SharedPreferences prefs, Screen screen) {
+    private final String version;
+
+    Hub(SharedPreferences prefs, String version, Screen screen) {
+        this.version = version;
         this.prefs = prefs;
         this.screen = screen;
         new Thread(this::loop, "Hub").start();
@@ -77,10 +80,15 @@ final class Hub {
         } catch (JSONException | java.util.concurrent.RejectedExecutionException ignored) { }
     }
 
-    void audio(short[] pcm) {
+    void audio(short[] pcm) { send("audio", "d", text(pcm)); }
+
+    /** Heard while she speaks, and what was playing then: the brain looks for "para" in it, and for nothing else. */
+    void over(short[] pcm, short[] played) { send("over", "d", text(pcm), "r", text(played)); }
+
+    private static String text(short[] pcm) {
         ByteBuffer b = ByteBuffer.allocate(pcm.length * 2).order(ByteOrder.LITTLE_ENDIAN);
         b.asShortBuffer().put(pcm);
-        send("audio", "d", Base64.encodeToString(b.array(), Base64.NO_WRAP));
+        return Base64.encodeToString(b.array(), Base64.NO_WRAP);
     }
 
     private void loop() {
@@ -129,7 +137,7 @@ final class Hub {
             byte[] lasting = Wire.unhex(k), once = Wire.unhex(a.getString("e"));
             w.key = Wire.sessionKey(Wire.agree(mine.getPrivate(), lasting), Wire.agree(mine.getPrivate(), once),
                     n, Wire.unhex(a.getString("n")), pub, lasting, once);
-            w.send(new JSONObject().put("t", "hello").put("token", prefs.getString("token", "")));
+            w.send(new JSONObject().put("t", "hello").put("token", prefs.getString("token", "")).put("version", version));
             JSONObject first = w.receive(1 << 20);          // it could read us and we it: it holds that key
             prefs.edit().putString("central", k).putString("address", host).apply();
             s.setSoTimeout(45_000);

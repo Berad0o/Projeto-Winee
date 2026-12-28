@@ -8,6 +8,7 @@ import math
 import os
 import platform
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -88,7 +89,7 @@ def _read_full_config() -> dict:
 APP_VERSION  = "MARK LVIII"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 # Winee's own count, shown in the header. Raise it with every change made to the app.
-PC_VERSION   = "0.1.10"
+PC_VERSION   = "0.1.11"
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
 _MIN_W,     _MIN_H     = 820, 580
@@ -175,6 +176,23 @@ def apply_ui_accent(accent_hex: str) -> bool:
     return True
 
 
+def apply_look(accent_hex: str, night: bool, fury: bool) -> None:
+    """The user's colour, red in fury mode, close to black in night mode."""
+    apply_ui_accent("#ff2a1a" if fury else (accent_hex or DEFAULT_UI_COLOR))
+    if not night:
+        return
+    # Each stays a colour of its own: retheme_all_widgets finds them again by value.
+    dark = {"BG": 0, "DARK": 1, "PANEL": 2, "PANEL2": 3, "BAR_BG": 5, "PRI_GHO": 8}
+    for key in _HUE_LINKED:
+        r, g, b = (int(getattr(C, key)[i:i + 2], 16) for i in (1, 3, 5))
+        if key in dark:
+            top, level = max(r, g, b, 1), dark[key]
+            r, g, b = (round(level * v / top) for v in (r, g, b))
+        else:
+            r, g, b = (int(v * (0.72 if key in ("TEXT", "TEXT_MED", "WHITE") else 0.6)) for v in (r, g, b))
+        setattr(C, key, f"#{r:02x}{g:02x}{b:02x}")
+
+
 def current_palette() -> dict[str, str]:
     """A snapshot of the accent-linked colours currently on class C."""
     return {k: getattr(C, k) for k in _HUE_LINKED}
@@ -194,14 +212,13 @@ def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
     app = QApplication.instance()
     if app is None:
         return
+    # In one pass: a new colour that equals another old one is not changed again.
+    olds = re.compile("|".join(re.escape(o) for o in mapping), re.I)
     for w in app.allWidgets():
         try:
             ss = w.styleSheet()
             if ss:
-                s2 = ss
-                for o, n in mapping.items():
-                    if o in s2:
-                        s2 = s2.replace(o, n)
+                s2 = olds.sub(lambda m: mapping[m.group(0).lower()], ss)
                 if s2 != ss:
                     w.setStyleSheet(s2)
             w.update()

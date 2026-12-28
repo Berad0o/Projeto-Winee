@@ -29,6 +29,8 @@ final class Live {
         /** With it a later conversation goes on from here. */
         void onHandle(String handle);
         void onTool(String id, String name, JSONObject args);
+        /** What the last answer cost, as Gemini counts it. */
+        void onUsage(long tokens);
         /** Once, however it ended; reason is null after close(). */
         void onClosed(String reason);
     }
@@ -159,6 +161,8 @@ final class Live {
                 if (t != null && !t.optString("text").isEmpty()) listener.onSaid(t.optString("text"));
                 if (c.optBoolean("turnComplete")) listener.onTurnComplete();
             }
+            JSONObject used = m.optJSONObject("usageMetadata");
+            if (used != null) listener.onUsage(used.optLong("totalTokenCount"));
             JSONObject h = m.optJSONObject("sessionResumptionUpdate");
             if (h != null && h.optBoolean("resumable") && !h.optString("newHandle").isEmpty())
                 listener.onHandle(h.optString("newHandle"));

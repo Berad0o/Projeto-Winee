@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -18,6 +17,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -26,13 +26,14 @@ import org.json.JSONObject;
 
 /** The Winee anyone can install: she introduces herself, makes a profile and talks. The brain does the thinking. */
 public class MainActivity extends Activity implements Hub.Screen {
-    private static final int BG = 0xFF06040F, ACCENT = 0xFF6A3DFF, TEXT = 0xFFE4DEFF, DIM = 0xFF9A8FD0;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private Orb orb;
     private TextView status, who, log, passwordText;
-    private Button mic, left, right;
-    private LinearLayout password;
+    private Button mic, left, right, notes;
+    private LinearLayout password, root, side;
+    private ModeButton night, fury, hours, gauge;
+    private int from = -1, to = -1;
     private EditText passwordField;
     private ScrollView scroll;
     private Hub hub;
@@ -45,31 +46,45 @@ public class MainActivity extends Activity implements Hub.Screen {
         super.onCreate(b);
         prefs = getSharedPreferences("winee", MODE_PRIVATE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        Skin.as(root, Skin.Role.BACK);
         root.setPadding(dp(18), dp(14), dp(18), dp(14));
-        root.addView(centre(label("W I N E E", 22, TEXT)));
-        root.addView(centre(label("Versão " + version(), 12, DIM)));
+        root.addView(centre(label("W I N E E", 22, Skin.Role.TEXT)));
+        root.addView(centre(label("Versão " + version(), 12, Skin.Role.DIM)));
         orb = new Orb(this);
-        root.addView(orb, new LinearLayout.LayoutParams(-1, dp(190)));
-        root.addView(centre(status = label("", 18, TEXT)));
-        root.addView(centre(who = label("", 13, DIM)));
+        FrameLayout head = new FrameLayout(this);
+        head.addView(orb);
+        LinearLayout small = new LinearLayout(this);
+        side = new LinearLayout(this);
+        small.setOrientation(LinearLayout.VERTICAL);
+        side.setOrientation(LinearLayout.VERTICAL);
+        night = mode(side, ModeButton.MOON, () -> hub.send("mode", "which", "night"));
+        fury = mode(side, ModeButton.FACE, () -> hub.send("mode", "which", "fury"));
+        gauge = mode(small, ModeButton.GAUGE, () -> hub.send("usage"));
+        hours = mode(small, ModeButton.CLOCK, () -> Panels.hours(this, from, to, (a, z) -> {
+            if (hub != null) hub.send("hours", "from", "" + a, "to", "" + z);
+        }));
+        head.addView(side, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        head.addView(small, new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
+        root.addView(head, new LinearLayout.LayoutParams(-1, dp(190)));
+        root.addView(centre(status = label("", 18, Skin.Role.TEXT)));
+        root.addView(centre(who = label("", 13, Skin.Role.DIM)));
         who.setPadding(0, dp(4), 0, dp(10));
 
         LinearLayout row = row(root);
         mic = button(row, "", v -> { if (voice == null) allow(); else muted = !muted; refresh(); });
         button(row, "Parar", v -> { if (voice != null) voice.hush(); if (hub != null) hub.send("stop"); });
         row = row(root);
+        notes = button(row, "Minhas Memórias", v -> { if (hub != null) hub.send("notes"); });
+        row = row(root);
         left = button(row, "", v -> left());
         right = button(row, "", v -> right());
 
         password = new LinearLayout(this);
         password.setOrientation(LinearLayout.VERTICAL);
-        password.addView(passwordText = label("", 14, TEXT));
+        password.addView(passwordText = label("", 14, Skin.Role.TEXT));
         LinearLayout typed = row(password);
         passwordField = field("Senha (4 ou mais letras ou números)");
         passwordField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -82,7 +97,7 @@ public class MainActivity extends Activity implements Hub.Screen {
         root.addView(password);
 
         scroll = new ScrollView(this);
-        log = label("", 14, DIM);
+        log = label("", 14, Skin.Role.DIM);
         log.setTextIsSelectable(true);
         scroll.addView(log);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -103,6 +118,7 @@ public class MainActivity extends Activity implements Hub.Screen {
         });
         root.addView(say, new LinearLayout.LayoutParams(-1, dp(48)));
         setContentView(root);
+        Skin.now.wear(this, root);
         refresh();
     }
 
@@ -114,7 +130,7 @@ public class MainActivity extends Activity implements Hub.Screen {
         link = Hub.Status.SEARCHING;
         if (allowed()) voice();
         else if (!asked) { asked = true; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1); }
-        hub = new Hub(prefs, this);
+        hub = new Hub(prefs, version(), this);
         tick();
     }
 
@@ -140,7 +156,8 @@ public class MainActivity extends Activity implements Hub.Screen {
 
     private void voice() {
         if (voice != null) return;
-        voice = new Voice(s -> { Hub h = hub; if (h != null) h.audio(s); }, e -> ui.post(() -> line("Microfone: " + e)));
+        voice = new Voice(s -> { Hub h = hub; if (h != null) h.audio(s); },
+                (m, played) -> { Hub h = hub; if (h != null) h.over(m, played); }, e -> ui.post(() -> line("Microfone: " + e)));
         refresh();
     }
 
@@ -175,7 +192,7 @@ public class MainActivity extends Activity implements Hub.Screen {
         Voice v = voice;
         switch (m.optString("t")) {
             case "audio": if (v != null) v.say(Base64.decode(m.optString("d"), 0)); return;
-            case "hush": if (v != null) v.hush(); return;
+            case "hush": if (v != null) v.hush(); ui.post(this::refresh); return;
             case "live": if (v != null) v.live = m.optBoolean("on"); return;
             default: break;
         }
@@ -186,6 +203,14 @@ public class MainActivity extends Activity implements Hub.Screen {
                     profile = m.optString("profile");
                     naming = m.optString("naming");
                     owner = m.optString("owner", owner);
+                    from = m.optInt("from", -1);
+                    to = m.optInt("to", -1);
+                    night.show(m.optBoolean("night"));
+                    fury.show(m.optBoolean("fury"));
+                    hours.show(from >= 0);
+                    gauge.percent(m.optInt("pct", -1));
+                    Skin skin = Skin.of(m.optBoolean("night"), m.optBoolean("fury"));
+                    if (skin != Skin.now) skin.wear(this, root);
                     known = true;
                     introduce();
                     break;
@@ -193,10 +218,23 @@ public class MainActivity extends Activity implements Hub.Screen {
                     if (!m.optString("you").isEmpty()) line("Você: " + m.optString("you"));
                     if (!m.optString("winee").isEmpty()) line("Winee: " + m.optString("winee"));
                     break;
+                case "usage": Panels.usage(this, m.optJSONObject("usage")); break;
+                case "notes": notes(m.optJSONArray("pages")); break;
                 case "note": line("Aviso: " + m.optString("text") + "."); break;
                 default: break;
             }
             refresh();
+        });
+    }
+
+    private void notes(org.json.JSONArray all) {
+        java.util.Map<String, String> pages = new java.util.LinkedHashMap<>();
+        for (int i = 0; all != null && i < all.length(); i++) pages.put(all.optJSONObject(i).optString("path"), all.optJSONObject(i).optString("text"));
+        Panels.notes(this, new Panels.Notes() {
+            @Override public java.util.List<String> pages() { return new java.util.ArrayList<>(pages.keySet()); }
+            @Override public String read(String path) { return pages.get(path); }
+            @Override public Runnable create() { return null; }
+            @Override public Runnable edit(String path) { return null; }
         });
     }
 
@@ -264,7 +302,11 @@ public class MainActivity extends Activity implements Hub.Screen {
                 : !ready ? "Procurando a Winee Cérebro..." : speaking ? "Falando" : v == null ? "Sem microfone" : muted ? "Microfone desligado" : "Ouvindo");
         who.setText(link == Hub.Status.NOT_FOUND ? "Conecte este celular ao mesmo Wi-Fi dela." : !ready ? ""
                 : profile.isEmpty() ? "Nenhum perfil em uso" : "Perfil: " + profile);
-        orb.show(!ready || muted || v == null ? Orb.OFF : speaking ? ACCENT : Orb.EARS, ready && (speaking || open && !muted), speaking);
+        side.setVisibility(ready && !profile.isEmpty() ? View.VISIBLE : View.GONE);
+        hours.setVisibility(side.getVisibility());
+        gauge.setVisibility(ready ? View.VISIBLE : View.GONE);
+        notes.setVisibility(side.getVisibility());
+        orb.show(!ready || muted || v == null ? Skin.now.off : speaking ? Skin.now.accent : Skin.now.ears, ready && (speaking || open && !muted), speaking);
         mic.setText(v == null ? "Permitir microfone" : muted ? "Ligar microfone" : "Desligar microfone");
         left.setText(link == Hub.Status.CHANGED ? "Resolver" : !ready ? "Endereço da central" : !naming.isEmpty() ? "Cancelar"
                 : profile.isEmpty() ? "Criar perfil" : "Trocar de perfil");
@@ -294,19 +336,26 @@ public class MainActivity extends Activity implements Hub.Screen {
 
     private static TextView centre(TextView t) { t.setGravity(Gravity.CENTER); return t; }
 
-    private TextView label(String s, int size, int colour) {
+    private ModeButton mode(LinearLayout column, int kind, Runnable press) {
+        ModeButton m = new ModeButton(this, kind);
+        m.setOnClickListener(v -> { if (hub != null) press.run(); });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(46), dp(46));
+        p.setMargins(0, dp(5), 0, dp(5));
+        column.addView(m, p);
+        return m;
+    }
+
+    private TextView label(String s, int size, Skin.Role role) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(size);
-        t.setTextColor(colour);
-        return t;
+        return Skin.as(t, role);
     }
 
     private EditText field(String hint) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setTextColor(TEXT);
-        e.setHintTextColor(DIM);
+        Skin.as(e, Skin.Role.TEXT);
         e.setTextSize(16);
         e.setPadding(dp(14), dp(8), dp(14), dp(8));
         return e;
@@ -314,6 +363,7 @@ public class MainActivity extends Activity implements Hub.Screen {
 
     private LinearLayout row(LinearLayout root) {
         LinearLayout r = new LinearLayout(this);
+        r.setBaselineAligned(false);              // a label of two lines would push its button down
         root.addView(r, new LinearLayout.LayoutParams(-1, -2));
         return r;
     }
@@ -322,14 +372,9 @@ public class MainActivity extends Activity implements Hub.Screen {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextColor(TEXT);
         b.setTextSize(14);
         b.setStateListAnimator(null);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF120B2E);
-        g.setStroke(dp(1), ACCENT);
-        g.setCornerRadius(dp(8));
-        b.setBackground(g);
+        Skin.as(b, Skin.Role.BUTTON);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(50), 1);
         p.setMargins(dp(4), dp(4), dp(4), dp(4));

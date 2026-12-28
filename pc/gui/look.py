@@ -333,8 +333,13 @@ class DockButton(QPushButton):
         rr = QRectF(cx - r - 3, cy - r - 3, (r + 3) * 2, (r + 3) * 2)
         for st in (35, 215):
             p.drawArc(rr, st * 16, 40 * 16)
-        paint_icon(p, self._kind, QRectF(cx - 8, cy - 8, 16, 16),
-                   qcol(C.WHITE) if (on or hot) else col)
+        ink = qcol(C.WHITE) if (on or hot) else col
+        if self._kind == "%":
+            p.setFont(px_font(13, QFont.Weight.Bold))
+            p.setPen(QPen(ink))
+            p.drawText(QRectF(cx - r, cy - r, 2 * r, 2 * r), Qt.AlignmentFlag.AlignCenter, "%")
+        else:
+            paint_icon(p, self._kind, QRectF(cx - 8, cy - 8, 16, 16), ink)
         p.setFont(px_font(8, QFont.Weight.DemiBold, spacing=1.4))
         p.setPen(QPen(qcol(C.WHITE) if (on or hot) else with_alpha(C.PRI, 0.75)))
         p.drawText(QRectF(0, 37, W, 14), Qt.AlignmentFlag.AlignCenter, self._label)
