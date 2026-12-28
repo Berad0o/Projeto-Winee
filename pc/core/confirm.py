@@ -217,7 +217,7 @@ def hear(text: str) -> str:
         return f"again: PIN errado, resta{'' if left == 1 else 'm'} {left} tentativa{'' if left == 1 else 's'}."
     _rest_until = time.monotonic() + PIN_REST
     resolve(False)
-    return "cancel: PIN errado três vezes. Cancelado, e por cinco minutos só vale o clique na tela do PC."
+    return "cancel: PIN errado três vezes. Cancelado, e por cinco minutos só vale o clique na tela do computador."
 
 
 def pending_title() -> str:

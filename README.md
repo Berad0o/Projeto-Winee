@@ -8,10 +8,10 @@
 
 ## O que ela é
 
-A Winee começou como uma adaptação de um assistente para computador e virou um sistema de dois aparelhos:
+A Winee começou como uma adaptação de um assistente para computador e virou um sistema de vários aparelhos:
 
 - **Celular (o "Cérebro"):** um Galaxy A32 que estava parado. Fica ligado o tempo todo, ouve, conversa e guarda as memórias.
-- **Computador:** executa os pedidos, como abrir programas, controlar o navegador e o YouTube Music.
+- **Computador (PC e notebook):** executa os pedidos, como abrir programas, controlar o navegador e o YouTube Music.
 
 O celular continua funcionando com o computador desligado.
 
@@ -23,7 +23,7 @@ O celular continua funcionando com o computador desligado.
 | **"Para!"** | Interrompe a resposta no meio, sem confundir com o "para" que ela mesma diz (em melhoria: por cima da voz dela, ainda falha com frequência) |
 | **Controle do PC pelo celular** | Abre programas, sites e abas, mexe em janelas e volume, mesmo com o microfone do PC desligado |
 | **YouTube Music** | Usa os botões da página já aberta no navegador e confere se a ação aconteceu |
-| **Escolha de quem ouve e quem fala** | PC, celular ou os dois, por voz, sem duas respostas ao mesmo tempo |
+| **Escolha de quem ouve e quem fala** | PC, notebook, celular ou todos, por voz, sem duas respostas ao mesmo tempo |
 | **Sabe do próprio estado** | Diz quais microfones estão ligados, por onde responde e como está o PC, incluindo uso e temperatura da placa de vídeo |
 | **Lembretes e timers** | Tocam no celular na hora marcada, com o PC desligado e até sem internet |
 | **Resumo do dia** | Tempo, agenda do Google, lembretes e estado do PC em uma resposta |
@@ -31,8 +31,9 @@ O celular continua funcionando com o computador desligado.
 | **Modo Noturno e Modo Fúria** | No primeiro, só responde se chamada pelo nome. Pode ligar sozinho no horário escolhido, e a tela fica quase preta. O segundo é brincadeira: ela responde furiosa e a tela fica vermelha |
 | **Uso do dia** | Mostra em porcentagem, por estimativa, quanto da API já foi usado. As outras pessoas dividem até 70%; o administrador não tem limite |
 | **PIN falado** | Pedido antes de desligar o PC e de outras ações perigosas. Quem confere é o programa, não o modelo de voz |
-| **Memória no Obsidian** | Responde usando as notas sem ninguém pedir, e anota em páginas próprias. PC e celular se sincronizam |
-| **Perfis** | Outras pessoas usam a Winee no próprio Android, com nome, senha e memórias separadas. O aplicativo tem 77 KB e nenhum segredo: a conversa é aberta pelo Cérebro |
+| **Memória no Obsidian** | Responde usando as notas sem ninguém pedir, e anota em páginas próprias. PC, notebook e celular se sincronizam |
+| **Perfis** | Outras pessoas usam a Winee no próprio Android, com nome, senha e memórias separadas. O aplicativo tem 85 KB e nenhum segredo: a conversa é aberta pelo Cérebro |
+| **Instalar e atualizar por Bluetooth** | O Cérebro passa o aplicativo para o Android de outra pessoa, que confirma na tela dela (falta testar entre dois celulares reais) |
 | **Sempre ligada** | Reabre sozinha depois de travar ou de o celular reiniciar, com tela de descanso |
 
 <p>

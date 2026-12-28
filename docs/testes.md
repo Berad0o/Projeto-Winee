@@ -19,9 +19,15 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 | Timer com o Modo Noturno ligado | Tocou e avisou por voz |
 | Listas por voz | 16 casos de adicionar, ver, tirar e esvaziar, sem falhas; no A32, o item chegou e saiu do Obsidian |
 | PIN falado no A32, com um PC simulado | Errado: avisou e nada foi feito. Certo: executou uma vez. O número não aparece no registro |
+| Trocar quem ouve e quem fala entre PC, notebook (simulado no PC) e celular | Todas as trocas passaram, pedidas no celular e no notebook |
+| Mudar uma página em um computador, com os três ligados | Chegou ao outro em cerca de 2 segundos; apagada, foi para a lixeira e não voltou |
+| Envio de arquivo por Bluetooth (OBEX), contra um receptor simulado | Arquivo idêntico; recusa da pessoa e modelo que não aceita aplicativo são avisados |
+| Atualização do aplicativo, no A32, com conexão local no lugar do Bluetooth | Recusou uma cópia que não era mais nova e levou a nova até a confirmação do Android |
 
 ## Limites conhecidos
 
+- O envio por Bluetooth ainda não foi feito entre dois celulares reais. Alguns modelos recusam aplicativos por Bluetooth.
+- A Winee do notebook ainda não foi instalada em um notebook real.
 - "Para!" funciona melhor que "parar" e às vezes precisa ser repetido.
 - O "para" do PC passou em testes com som simulado; ainda falta o uso real.
 - Com caixa de som alta no PC, ela pode se interromper sozinha de vez em quando. Com fone, o eco quase não existe.

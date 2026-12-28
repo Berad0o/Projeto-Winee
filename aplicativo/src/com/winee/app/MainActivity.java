@@ -25,12 +25,12 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 /** The Winee anyone can install: she introduces herself, makes a profile and talks. The brain does the thinking. */
-public class MainActivity extends Activity implements Hub.Screen {
+public class MainActivity extends Activity implements Hub.Screen, Updates.Screen {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private Orb orb;
     private TextView status, who, log, passwordText;
-    private Button mic, left, right, notes;
+    private Button mic, left, right, notes, receive;
     private LinearLayout password, root, side;
     private ModeButton night, fury, hours, gauge;
     private int from = -1, to = -1;
@@ -38,6 +38,7 @@ public class MainActivity extends Activity implements Hub.Screen {
     private ScrollView scroll;
     private Hub hub;
     private Voice voice;
+    private Updates updates;
     private Hub.Status link = Hub.Status.SEARCHING;
     private String profile = "", naming = "", owner = "o administrador";
     private boolean known, muted, asked, answered;                  // known: the brain said who is logged in
@@ -78,6 +79,7 @@ public class MainActivity extends Activity implements Hub.Screen {
         button(row, "Parar", v -> { if (voice != null) voice.hush(); if (hub != null) hub.send("stop"); });
         row = row(root);
         notes = button(row, "Minhas Memórias", v -> { if (hub != null) hub.send("notes"); });
+        receive = button(row, "Receber atualização", v -> receive());
         row = row(root);
         left = button(row, "", v -> left());
         right = button(row, "", v -> right());
@@ -108,7 +110,11 @@ public class MainActivity extends Activity implements Hub.Screen {
         say.setImeOptions(EditorInfo.IME_ACTION_SEND);
         say.setOnEditorActionListener((v, a, e) -> {
             String t = say.getText().toString().trim();
-            if (!t.isEmpty() && hub != null && link == Hub.Status.CONNECTED) {
+            if (UNINSTALL.matcher(t).matches()) {              // understood here too: it must work without the brain
+                line("Você: " + t);
+                say.setText("");
+                uninstall();
+            } else if (!t.isEmpty() && hub != null && link == Hub.Status.CONNECTED) {
                 line("Você: " + t);
                 if (voice != null) voice.live = true;
                 hub.send("text", "text", t);
@@ -131,6 +137,8 @@ public class MainActivity extends Activity implements Hub.Screen {
         if (allowed()) voice();
         else if (!asked) { asked = true; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1); }
         hub = new Hub(prefs, version(), this);
+        Updates.Result.screen = this;
+        if (Updates.allowed(this)) updates = new Updates(this, this);
         tick();
     }
 
@@ -138,9 +146,44 @@ public class MainActivity extends Activity implements Hub.Screen {
         ui.removeCallbacksAndMessages(null);
         if (hub != null) hub.close();
         if (voice != null) voice.close();
+        if (updates != null) updates.close();
         hub = null;
         voice = null;
+        updates = null;
         super.onStop();
+    }
+
+    // ── updating and leaving ────────────────────────────────────────────────
+
+    private static final java.util.regex.Pattern UNINSTALL = java.util.regex.Pattern.compile("(?iu)\\s*(winee[, ]+)?((eu )?quero |pode |por favor,? )*"
+            + "(se )?desinstal(ar|e|a)([- ]se)?( (a |o |esse |este )?(winee|aplicativo|app))?( (deste|desse|do meu|do) celular)?[ .!]*");
+
+    /** Android asks, and only then removes it. */
+    private void uninstall() {
+        line("Abrindo a desinstalação. O Android vai pedir a sua confirmação.");
+        try { startActivity(new android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:" + getPackageName()))); }
+        catch (android.content.ActivityNotFoundException e) { line("Não consegui abrir. Segure o ícone da Winee e toque em Desinstalar."); }
+    }
+
+    private void receive() {
+        if (!Updates.allowed(this)) { requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2); return; }
+        android.bluetooth.BluetoothManager m = getSystemService(android.bluetooth.BluetoothManager.class);
+        boolean on = m != null && m.getAdapter() != null && m.getAdapter().isEnabled();
+        line(on ? "Pronta para receber. Deixe esta tela aberta, perto da Winee Cérebro, e peça a " + owner + " para passar a atualização. Os dois celulares "
+                + "precisam estar pareados no Bluetooth." : "Ligue o Bluetooth deste celular para receber a atualização.");
+    }
+
+    @Override public boolean accepts(String question) throws InterruptedException {
+        java.util.concurrent.SynchronousQueue<Boolean> said = new java.util.concurrent.SynchronousQueue<>();
+        AlertDialog[] d = new AlertDialog[1];
+        ui.post(() -> {
+            if (updates == null || isFinishing()) return;
+            d[0] = dialog("Atualizar a Winee?", question).setNegativeButton("Agora não", (x, w) -> said.offer(false))
+                    .setPositiveButton("Atualizar", (x, w) -> said.offer(true)).setOnCancelListener(x -> said.offer(false)).show();
+        });
+        Boolean yes = said.poll(90, java.util.concurrent.TimeUnit.SECONDS);
+        if (yes == null) ui.post(() -> { if (d[0] != null && d[0].isShowing()) d[0].dismiss(); });
+        return yes != null && yes;
     }
 
     private boolean allowed() { return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
@@ -162,6 +205,14 @@ public class MainActivity extends Activity implements Hub.Screen {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code == 2) {
+            if (!Updates.allowed(this)) line("Sem essa permissão eu não recebo atualizações por Bluetooth. Para mudar: Configurações, Aplicativos, Winee, Permissões.");
+            else {
+                if (updates == null && hub != null) updates = new Updates(this, this);
+                receive();
+            }
+            return;
+        }
         answered = true;
         if (allowed()) { if (hub != null) voice(); }
         else {
@@ -220,6 +271,7 @@ public class MainActivity extends Activity implements Hub.Screen {
                     break;
                 case "usage": Panels.usage(this, m.optJSONObject("usage")); break;
                 case "notes": notes(m.optJSONArray("pages")); break;
+                case "uninstall": uninstall(); break;
                 case "note": line("Aviso: " + m.optString("text") + "."); break;
                 default: break;
             }
@@ -306,6 +358,7 @@ public class MainActivity extends Activity implements Hub.Screen {
         hours.setVisibility(side.getVisibility());
         gauge.setVisibility(ready ? View.VISIBLE : View.GONE);
         notes.setVisibility(side.getVisibility());
+        receive.setText(Updates.allowed(this) ? "Receber atualização" : "Permitir atualizações");
         orb.show(!ready || muted || v == null ? Skin.now.off : speaking ? Skin.now.accent : Skin.now.ears, ready && (speaking || open && !muted), speaking);
         mic.setText(v == null ? "Permitir microfone" : muted ? "Ligar microfone" : "Desligar microfone");
         left.setText(link == Hub.Status.CHANGED ? "Resolver" : !ready ? "Endereço da central" : !naming.isEmpty() ? "Cancelar"
@@ -316,7 +369,8 @@ public class MainActivity extends Activity implements Hub.Screen {
         passwordText.setText("Senha do perfil " + naming + ": fale ou digite aqui.");
     }
 
-    private void line(String s) {
+    @Override public void line(String s) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { ui.post(() -> line(s)); return; }
         String t = log.getText() + (log.length() > 0 ? "\n\n" : "") + s;
         log.setText(t.length() > 8000 ? t.substring(t.length() - 8000) : t);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));

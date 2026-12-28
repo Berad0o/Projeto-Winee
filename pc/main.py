@@ -114,8 +114,8 @@ def _activation_greeting(now: datetime | None = None) -> str:
     cfg  = load_api_keys()
     name = str(cfg.get("assistant_name") or "Winee").strip()
     user = str(cfg.get("user_name") or "").strip()
-    from core.a32_link import SPOKEN_NAME      # which one is starting: the phone may be the one saying it
-    return f"{name} do {SPOKEN_NAME} iniciada. {part}{', ' + user if user else ''}."
+    from core import device                     # which one is starting: another may be the one saying it
+    return f"{name} do {device.SPOKEN} iniciada. {part}{', ' + user if user else ''}."
 # The conversation's model. A NAME, not a decision: the ladder lives in
 # core/gemini.py and this is only whichever rung is currently in use, kept here
 # as a module attribute because plugins read it (chat_takeover asks main for it
@@ -624,6 +624,7 @@ class JarvisLive:
         self._a32                 = None    # the link itself
         self._room, self._voice_at = [], 0.0  # recent mic levels, and when a voice last rose above them
         self._own_heard = []                  # while she speaks: does this microphone hear her?
+        self._voice_told = 0.0
         self._mic_was_off, self._on_at = True, 0.0  # when the microphone was last turned on
         self._announce            = True    # say the next (re)connection in the log
         self._pending_vision       = None    # (img_bytes, mime_type, question, angle) to inject after tool response
@@ -2294,6 +2295,8 @@ class JarvisLive:
                             self._generating = False
                             if self._turn_done_event:
                                 self._turn_done_event.set()
+                            if self._a32 is not None and self._a32.voice_goes()[1]:
+                                self._a32.sound_end()
 
                             # If this turn_complete ends an interrupted response, clear the
                             # flag and skip all further processing for that turn.
@@ -2786,7 +2789,11 @@ class JarvisLive:
         del self._room[:-120]
         floor = sorted(self._room)[len(self._room) // 3]
         if level > max(150.0, floor * 3):
-            self._voice_at = time.monotonic()
+            now = self._voice_at = time.monotonic()
+            # Another computer may hear the same: the phone settles which one answers.
+            if now - self._voice_told > 0.8 and not self.ui.muted and not self._a32_talking and self._a32 is not None:
+                self._voice_told = now
+                self._a32.heard(now - self._on_at)
 
     def _note_own_voice(self, block) -> None:
         """While she speaks: does her voice reach this microphone at all?"""
@@ -2822,8 +2829,9 @@ class JarvisLive:
     def brain_route(self, now: bool) -> None:
         """Who listens or speaks was told or, with `now`, has just been changed."""
         self.brain_status()
-        if self._a32.mic == "cerebro":
-            self.ui.set_mic_muted(True, "Ouvindo só pelo Cérebro.")
+        if self._a32.mic_elsewhere:
+            from core import device
+            self.ui.set_mic_muted(True, f"Ouvindo só pelo {device.WHERE.get(self._a32.mic, self._a32.mic)}.")
         elif now:
             self.ui.set_mic_muted(False)
         if self._modes() != self._modes_told:

@@ -39,7 +39,7 @@ final class Rest extends View {
         BrainService b = BrainService.current;
         p.setTextSize(13 * d);
         if (b != null && b.night()) c.drawText("modo noturno", cx, cy + 44 * d, p);
-        c.drawText(b == null ? "Winee parada" : b.elsewhere() ? "ouvindo pelo PC"
+        c.drawText(b == null ? "Winee parada" : b.onlyThere() != null ? "ouvindo pelo " + BrainService.place(b.onlyThere().id)
                 : b.muted() ? "microfone desligado. Diga “Winee On”" : "ouvindo", cx, cy + 24 * d, p);
     }
 }

@@ -352,8 +352,10 @@ final class Store {
     /** The merged state, from the PC. False when something changed here meanwhile. */
     synchronized boolean apply(JSONObject push) throws Exception {
         if (push.getLong("rev") != rev) return false;
+        JSONArray files = push.getJSONArray("files"), gone = push.optJSONArray("deleted");
+        // A push comes with every sync, even an empty one: told of those, two computers would call each other forever.
+        news = files.length() > 0 || gone != null && gone.length() > 0 || !same(memory(), push.getJSONObject("memory"));
         write(memoryFile(), push.getJSONObject("memory").toString(2));
-        JSONArray files = push.getJSONArray("files");
         for (int i = 0; i < files.length(); i++) {
             JSONObject o = files.getJSONObject(i);
             File f = page(o.getString("path"));
@@ -362,13 +364,25 @@ final class Store {
             write(f, o.getString("text"));
             f.setLastModified(o.optLong("mtime") * 1000);
         }
-        JSONArray gone = push.optJSONArray("deleted");
         for (int i = 0; gone != null && i < gone.length(); i++) {
             File f = page(gone.getString(i));
             if (f == null || !f.isFile()) continue;
             trash(f);                                        // removed on the PC; kept here
         }
         rev++;
+        return true;
+    }
+
+    volatile boolean news;                                  // the last push changed something: the other computers want it
+
+    private static boolean same(Object a, Object b) {
+        if (!(a instanceof JSONObject) || !(b instanceof JSONObject)) return String.valueOf(a).equals(String.valueOf(b));
+        JSONObject x = (JSONObject) a, y = (JSONObject) b;
+        if (x.length() != y.length()) return false;
+        for (java.util.Iterator<String> i = x.keys(); i.hasNext(); ) {
+            String k = i.next();
+            if (!y.has(k) || !same(x.opt(k), y.opt(k))) return false;
+        }
         return true;
     }
 

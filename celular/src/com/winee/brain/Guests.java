@@ -494,6 +494,8 @@ final class Guests {
 
         private JSONArray declarations() throws JSONException {
             JSONArray a = new JSONArray();
+            a.put(Tools.fn("desinstalar_aplicativo", "Começa a desinstalar o aplicativo Winee deste celular. Só quando a pessoa pedir claramente "
+                    + "para desinstalar ou remover a Winee ou o aplicativo; nunca por ela querer parar a conversa ou sair do perfil. O Android ainda pergunta antes."));
             if (profile == null) {
                 a.put(Tools.fn("criar_perfil", "Reserva o nome do perfil novo, depois que a pessoa aceitou criar e disse o nome. "
                         + "Se der certo, falta só a senha.", "nome", "o nome, como a pessoa disse"));
@@ -524,6 +526,13 @@ final class Guests {
 
         private String tool(String name, JSONObject a) throws Exception {
             String id = profile;
+            if (name.equals("desinstalar_aplicativo")) {
+                if (!version.matches("(0\\.([3-9]|\\d{2,})|[1-9]\\d*)\\..*")) return "failed: esta versão do aplicativo ainda não sabe fazer isso; a pessoa pode "
+                        + "segurar o ícone da Winee e tocar em Desinstalar";
+                tell(new JSONObject().put("t", "uninstall"));
+                return "ok: o Android abriu a pergunta na tela; falta a pessoa confirmar. Diga isso em uma frase" + (id == null ? "." : ", e que as memórias do "
+                        + "perfil continuam guardadas na central; para apagá-las também, é só pedir a " + profiles.owner() + ".");
+            }
             if (id == null) switch (name) {
                 case "criar_perfil":
                     choose(a.optString("nome"));

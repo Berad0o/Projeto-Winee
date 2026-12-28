@@ -90,6 +90,7 @@ from gui.providers_panel import (
 from PyQt6.QtWidgets import QGridLayout
 
 from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
+from core import device
 from gui import frameless
 from gui.look import LOOK, AppearanceOverlay, Dock, DockButton, HudRoot, connector
 from gui.overlays import _framed as _hud_framed
@@ -1333,7 +1334,7 @@ class MainWindow(QMainWindow):
         self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         self._title_lbl.setToolTip(self._subtitle(display))
         name_col.addWidget(self._title_lbl)
-        self._sub_lbl = QLabel(f"Versão PC: {PC_VERSION}")
+        self._sub_lbl = QLabel(f"Versão {device.KIND}: {PC_VERSION}")
         self._sub_lbl.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.0))
         self._sub_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
         name_col.addWidget(self._sub_lbl)
@@ -1425,9 +1426,9 @@ class MainWindow(QMainWindow):
             return
         on, mic_at, voice_at = self._brain
         mic = ("MIC · MUDO", "MUTED_C") if self._muted else ("MIC · ATIVO", "GREEN")
-        if on and self._muted and mic_at == "cerebro":
-            mic = ("MIC · NO CÉREBRO", "PRI")
-        voice = {"pc": "PC", "cerebro": "CÉREBRO", "todos": "PC E CÉREBRO"}.get(voice_at) if on else None
+        if on and self._muted and mic_at not in ("todos", device.ID):
+            mic = (f"MIC · NO {device.WHERE.get(mic_at, mic_at).upper()}", "PRI")
+        voice = device.WHERE.get(voice_at, "").upper() if on else None
         # The phone first: a small window has room for one item only.
         self._status_strip.set_items([
             ("CÉREBRO · CONECTADO", "GREEN") if on else ("CÉREBRO · DESCONECTADO", "MUTED_C"),

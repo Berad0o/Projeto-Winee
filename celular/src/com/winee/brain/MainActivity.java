@@ -227,6 +227,11 @@ public class MainActivity extends Activity {
                     : "Agenda não liberada. Para mudar: Configurações, Aplicativos, Winee, Permissões.");
             return;
         }
+        if (code == 3) {
+            Log.add(r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED ? "Bluetooth liberado. Pode pedir de novo."
+                    : "Bluetooth não liberado. Para mudar: Configurações, Aplicativos, Winee, Permissões.");
+            return;
+        }
         if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) begin();
         else Log.add("Sem o microfone eu não consigo ouvir você.");
     }
@@ -251,7 +256,7 @@ public class MainActivity extends Activity {
         boolean muted = b != null && b.muted();
         boolean elsewhere = s == BrainService.State.ELSEWHERE;
         mic.setText(muted || elsewhere ? "Ligar microfone" : "Desligar microfone");
-        status.setText(new String[]{"Iniciando...", "Microfone desligado", "Ouvindo só pelo PC", "Ouvindo", "Um instante...",
+        status.setText(new String[]{"Iniciando...", "Microfone desligado", "Ouvindo só pelo " + (b == null || b.onlyThere() == null ? "PC" : BrainService.place(b.onlyThere().id)), "Ouvindo", "Um instante...",
                 "Ouvindo", "Fazendo...", "Falando"}[s.ordinal()]);
         boolean dark = b != null && b.night(), red = b != null && b.fury();
         Skin skin = Skin.of(dark, red);
@@ -267,6 +272,11 @@ public class MainActivity extends Activity {
             Day.askCalendar = false;
             if (!getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())
                 requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 2);
+        }
+        if (Near.ask) {
+            Near.ask = false;
+            if (Build.VERSION.SDK_INT >= 31 && !getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())
+                requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 3);
         }
         StringBuilder names = new StringBuilder();
         if (b != null && b.link != null)
@@ -290,7 +300,7 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(10), dp(24), dp(10), dp(10));
         dialog().setTitle("Código de pareamento").setView(t)
-                .setMessage("No PC, abra a Winee, vá em Controles, “Parear celular”, e digite este código. "
+                .setMessage("No computador, abra a Winee, vá em Controles, “Parear celular”, e digite este código. "
                         + "Ele vale por 5 minutos e só uma vez.")
                 .setPositiveButton("Fechar", null).show();
     }
@@ -338,7 +348,7 @@ public class MainActivity extends Activity {
                         if (now.equals(before)) return;
                         try {
                             store.writePage(path, now);
-                            Log.add("Página salva. Vai para o PC quando ele estiver ligado.");
+                            Log.add("Página salva. Vai para o PC e o notebook quando estiverem ligados.");
                         } catch (IOException e) { Log.add("Não salvei: " + e.getMessage()); }
                     }).show();
         } catch (IOException e) { Log.add("Não abri a página: " + e.getMessage()); }
@@ -366,7 +376,7 @@ public class MainActivity extends Activity {
                 + "celular; sem senha, ninguém entra.");
         else d.setMessage("As memórias ficam em 03-Perfis, no seu Obsidian.").setNeutralButton("Apagar perfil", (x, w) ->
                 dialog().setTitle("Apagar o perfil " + all.name(id) + "?").setMessage("A pessoa perde o acesso, e as memórias "
-                        + "dela saem daqui e do Obsidian do PC, para a lixeira.").setNegativeButton("Cancelar", null)
+                        + "dela saem daqui e do Obsidian dos computadores, para a lixeira.").setNegativeButton("Cancelar", null)
                         .setPositiveButton("Apagar", (y, z) -> new Thread(() -> {
                             try { if (brain() != null) brain().guests.remove(id); } catch (Exception e) { Log.add("Não apaguei: " + e.getMessage()); }
                         }).start()).show());

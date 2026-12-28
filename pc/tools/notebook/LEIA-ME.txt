@@ -1,0 +1,9 @@
+﻿WINEE DO NOTEBOOK
+
+1. Copie esta pasta inteira para o notebook, por pendrive ou pela rede.
+2. No notebook, abra INSTALAR.cmd e siga o que aparecer.
+3. No A32, toque em Parear. No notebook, na Winee: Controles, Parear celular, e digite o código.
+
+Para atualizar, copie a pasta nova e abra INSTALAR.cmd de novo: as configurações e memórias de lá ficam como estão.
+
+Esta pasta tem a sua chave do Gemini e as suas memórias. Não empreste, e apague do pendrive depois de instalar.

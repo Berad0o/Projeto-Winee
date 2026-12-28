@@ -62,7 +62,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     private static final byte[] NOTHING = new byte[0];
     private volatile boolean generating;                 // more of the current answer is still to arrive
     private volatile boolean dropping;                   // and it was told to stop: thrown away
-    private volatile boolean forPc;                      // what plays here is the PC's answer
+    private volatile Link.Peer playFor;                  // what plays here is this computer's answer
     private PowerManager.WakeLock cpu;
     private WifiManager.WifiLock wifi;
     private volatile boolean running;
@@ -84,8 +84,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     private volatile boolean muteNext;                   // she heard "Winee Off" herself: off once she finishes
     private volatile String modesOf = "";                 // the modes it was told about
     private volatile int toolsOf;                        // which list of tools the conversation was given
-    private volatile boolean told;                       // the PC was asked to stay quiet
-    private volatile long quietUntil;                    // and until when, at least
+    private volatile String lead = "pc";                 // of the computers that hear the same, the one that answers
     private volatile int toolsRunning;
     private volatile long spokeAt, hereUntil;            // last sound of an answer; and until when it must be heard here
     private volatile long pinUntil;                      // the PC waits for the spoken PIN
@@ -130,7 +129,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         usage = new Usage(getSharedPreferences("uso", MODE_PRIVATE));
         link = new Link(store);
         link.host = this;
-        link.onPeers = () -> { watchPeers(); told = false; if (live == null && state != State.STARTING) set(rest()); changed(); };
+        link.onPeers = () -> { watchPeers(); link.tellAll(route(false)); if (live == null && state != State.STARTING) set(rest()); changed(); };
         profiles = new Profiles(store, getSharedPreferences("perfis", MODE_PRIVATE));
         link.guests = guests = new Guests(this, store, profiles);
         link.start();
@@ -222,20 +221,25 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     @Override public JSONObject route(boolean now) {
         JSONObject r = new JSONObject();
         try {
-            r.put("t", "route").put("mic", store.prefs.getString("route_mic", "todos"))
-                    .put("voice", store.prefs.getString("route_voice", "auto")).put("now", now)
+            r.put("t", "route").put("mic", chosen("route_mic", "todos")).put("voice", chosen("route_voice", "auto")).put("now", now)
                     .put("night", night()).put("fury", fury()).put("hours", modes.hours());
         } catch (org.json.JSONException ignored) { }
         return r;
     }
 
+    /** The choice as it holds now: a computer that is away neither listens nor answers for the others. */
+    private String chosen(String what, String otherwise) {
+        String v = store.prefs.getString(what, otherwise);
+        return v.matches("cerebro|todos|auto") || link != null && link.peer(v) != null ? v : otherwise;
+    }
+
     @Override public void setRoute(String mic, String voice) {
-        boolean mics = mic.matches("pc|cerebro|todos"), voices = voice.matches("pc|cerebro|todos|auto");
+        boolean mics = mic.matches("cerebro|todos") || link.knows(mic), voices = voice.matches("cerebro|todos|auto") || link.knows(voice);
         android.content.SharedPreferences.Editor e = store.prefs.edit();
         if (mics) e.putString("route_mic", mic);
         if (voices) e.putString("route_voice", voice);
         e.apply();
-        if (mics && !mic.equals("pc") && muted()) {
+        if (mics && mic.matches("cerebro|todos") && muted()) {
             onAt = System.currentTimeMillis();
             store.prefs.edit().putBoolean("muted", false).apply();
         }
@@ -325,16 +329,23 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     static String place(String where) {
         switch (where) {
             case "pc": return "PC";
+            case "notebook": return "Notebook";
             case "cerebro": return "Cérebro";
             case "auto": return "onde ouvir";
-            default: return "Cérebro e PC";
+            default: return "todos";
         }
     }
 
-    /** Only the PC listens. While it is away this never holds, or nobody would. */
-    boolean elsewhere() {
-        return link.peer("pc") != null && "pc".equals(store.prefs.getString("route_mic", "todos"));
+    private java.util.List<Link.Peer> computers() {
+        java.util.List<Link.Peer> all = new java.util.ArrayList<>();
+        for (Link.Peer p : link.connected()) all.add(p);
+        return all;
     }
+
+    /** The one computer that listens alone, or null. While it is away this never holds, or nobody would. */
+    Link.Peer onlyThere() { return link == null ? null : link.peer(store.prefs.getString("route_mic", "todos")); }
+
+    boolean elsewhere() { return onlyThere() != null; }
 
     private State rest() {
         return elsewhere() ? State.ELSEWHERE : muted() ? State.MUTED : State.WAITING;
@@ -343,32 +354,92 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     /** This microphone is open for requests right now. */
     @Override public boolean hears() { return !muted() && !elsewhere(); }
 
-    /** The PC answers the sentence just heard. When it heard it and does not, it is told to stay quiet. */
+    /** A computer answers the sentence just heard. Those that heard it and do not are told to stay quiet. */
     private boolean pcAnswers() {
-        Link.Peer pc = link.peer("pc");
-        if (pc == null) return false;
-        JSONObject claim = pc.claims();
+        java.util.List<Link.Peer> all = computers();
+        java.util.List<java.util.concurrent.CompletableFuture<JSONObject>> asked = new java.util.ArrayList<>();
+        for (Link.Peer p : all) asked.add(java.util.concurrent.CompletableFuture.supplyAsync(p::claims));
         long now = System.currentTimeMillis();
-        boolean theirs = Link.pcTakes(claim, now - onAt);
-        android.util.Log.i("Winee", "frase: " + (theirs ? "PC" : "celular") + " " + claim);
-        if (!theirs && claim != null && claim.optBoolean("on")) hushPc(now + 6000);
-        return theirs;
+        Link.Peer takes = null;
+        synchronized (turns) {
+            java.util.List<Link.Peer> heard = new java.util.ArrayList<>();
+            for (int i = 0; i < all.size(); i++) {
+                JSONObject c = asked.get(i).join();
+                if (c == null || !c.optBoolean("on") && !c.optBoolean("speaking")) continue;
+                Link.Peer p = all.get(i);
+                p.onSince = now - (long) (c.optDouble("age", 0) * 1000);
+                heard.add(p);
+                if (!Link.pcTakes(c, now - onAt)) continue;
+                takes = takes == null || c.optBoolean("speaking") ? p : first(takes, p);
+            }
+            if (takes != null) lead = takes.id;
+            for (Link.Peer p : heard) if (p != takes && !p.speaking) hush(p, now + 6000);
+        }
+        android.util.Log.i("Winee", "frase: " + (takes != null ? takes.id : "celular"));
+        return takes != null;
     }
 
-    private void hushPc(long until) {
-        quietUntil = Math.max(quietUntil, until);
-        if (!told) { told = true; talking(true); }
+    private final Object turns = new Object();
+
+    /** Two computers heard the same: the one turned on last, or, turned on together, the one that has been answering. */
+    private Link.Peer first(Link.Peer a, Link.Peer b) {
+        if (Math.abs(a.onSince - b.onSince) > 3000) return a.onSince > b.onSince ? a : b;
+        return b.id.equals(lead) ? b : a;
     }
 
-    @Override public void playRemote(byte[] pcm) {
-        forPc = true;
+    /** With this phone's microphone off, the computers still have to settle it: each says when it hears someone. */
+    @Override public void voice(Link.Peer p, long onFor) {
+        long now = System.currentTimeMillis();
+        synchronized (turns) {
+            p.voiceAt = now;
+            p.onSince = now - onFor;
+            if (p.told) return;
+            Link.Peer rival = null;
+            for (Link.Peer o : computers()) {
+                if (o == p) continue;
+                if (o.speaking) { hush(p, now + 8000); return; }          // it hears the other one's answer
+                if (o.told) { if (o.quietUntil > now) hush(o, now + 8000); }
+                else if (now - o.voiceAt < 1500) rival = o;
+            }
+            Link.Peer wins = rival == null ? p : first(rival, p);
+            if (rival != null) {
+                hush(wins == p ? rival : p, now + 8000);
+                android.util.Log.i("Winee", "computadores: " + wins.id);
+            }
+            lead = wins.id;
+        }
+    }
+
+    private void hush(Link.Peer p, long until) {
+        p.quietUntil = Math.max(p.quietUntil, until);
+        if (!p.told) { p.told = true; talking(p, true); }
+    }
+
+    private void hushPc(long until) { for (Link.Peer p : computers()) hush(p, until); }
+
+    /** Where a computer's own answer is to be heard: another computer, or null for this phone. */
+    private Link.Peer passOn(Link.Peer from) {
+        Link.Peer to = link.peer(chosen("route_voice", "auto"));
+        return to == from ? null : to;
+    }
+
+    @Override public void endRemote(Link.Peer from) { Link.Peer to = passOn(from); if (to != null) send(to, "audio_end", null); }
+
+    @Override public void playRemote(Link.Peer from, byte[] pcm) {
+        Link.Peer to = passOn(from);
+        lead = from.id;
+        if (to != null) { to.playsFor = System.currentTimeMillis(); hush(to, to.playsFor + 3000); send(to, "audio", pcm); return; }
+        playFor = from;
         playEnd = Math.max(System.currentTimeMillis() + 150, playEnd) + pcm.length / 48;
         out.add(pcm);
         active = System.currentTimeMillis();               // the resting screen gives way to her answer, whoever heard it
         if (live == null) set(State.SPEAKING);             // block() ends it once the sound is over
     }
 
-    @Override public void stopRemote() { silence(); }
+    @Override public void stopRemote(Link.Peer from) {
+        Link.Peer to = passOn(from);
+        if (to != null) send(to, "audio_stop", null); else silence();
+    }
 
     long minutesOn() { return (System.currentTimeMillis() - since) / 60_000; }
 
@@ -381,16 +452,26 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                 + "; Wi-Fi: " + (onWifi() ? "conectado" : "fora do ar");
     }
 
-    @Override public void speaks(Link.Peer p, boolean on) { p.speaking = on; }
+    @Override public void speaks(Link.Peer p, boolean on) {
+        long now = System.currentTimeMillis();
+        synchronized (turns) {
+            p.speaking = on;
+            if (now < playEnd + 300 || now - p.playsFor < 60_000 && !p.id.equals(lead)) return;     // it is not its own answer that it plays
+            for (Link.Peer o : computers()) {
+                if (o == p || o.speaking) continue;
+                if (on) hush(o, now + 60_000); else if (o.told) o.quietUntil = now + 1000;
+            }
+        }
+    }
 
     @Override public void used(long tokens) { usage.add(Usage.OWNER, tokens); changed(); }
 
     /** "Para" was said here. When the PC is the one speaking, it knows whether that was her own word. */
     private void heardStop() {
-        if (System.currentTimeMillis() < playEnd + 300 && (forPc || speaksOn("cerebro"))) {
+        if (System.currentTimeMillis() < playEnd + 300 && (playFor != null || speaksOn("cerebro"))) {
             Log.add("Interrompida por voz.");
             stopTalking();
-        } else toPc("stop_heard", null);
+        } else for (Link.Peer p : computers()) if (p.speaking) send(p, "stop_heard", null);
     }
 
     StopWord stopWord(Echo e, Runnable onStop) { return speech.isEmpty() ? null : new StopWord(speech, e, onStop); }
@@ -425,7 +506,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                     return "status=done microphone=off";
                 case "falar":
                     if (value.length() > 500) return "status=failed reason=\"too long\"";
-                    type("(Recado mandado pelo PC. Diga em voz alta, só isto e sem fazer mais nada: " + value + ")");
+                    type("(Recado mandado pelo computador. Diga em voz alta, só isto e sem fazer mais nada: " + value + ")");
                     return "status=done the phone is saying it";
                 default: return "status=failed reason=\"unknown command\"";
             }
@@ -439,10 +520,17 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         out.add(NOTHING);                                  // wakes the speaker's thread, which empties it
     }
 
-    /** Our voice, or null to say it is over, or stopped, on the PC. */
-    private void toPc(String kind, byte[] pcm) {
-        Link.Peer pc = link.peer("pc");
-        if (pc == null) return;
+    /** Our voice, or null to say it is over, or stopped, on the computers where it is heard. */
+    private void toPc(String kind, byte[] pcm) { for (Link.Peer p : speakers()) send(p, kind, pcm); }
+
+    private java.util.List<Link.Peer> speakers() {
+        String v = chosen("route_voice", "auto");
+        if (v.equals("todos")) return computers();
+        Link.Peer p = link.peer(v);
+        return p == null ? java.util.Collections.emptyList() : java.util.Collections.singletonList(p);
+    }
+
+    private void send(Link.Peer pc, String kind, byte[] pcm) {
         remote.execute(() -> {
             try {
                 JSONObject m = new JSONObject().put("t", kind);
@@ -453,10 +541,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     }
 
     private boolean speaksOn(String where) {
-        String v = store.prefs.getString("route_voice", "auto");
         if (where.equals("cerebro") && System.currentTimeMillis() < hereUntil) return true;
-        if (link.peer("pc") == null || v.equals("auto")) return where.equals("cerebro");
-        return v.equals("todos") || v.equals(where);
+        if (!where.equals("cerebro")) return !speakers().isEmpty();
+        return chosen("route_voice", "auto").matches("auto|todos|cerebro");
     }
 
     // ── the microphone ──────────────────────────────────────────────────────
@@ -527,8 +614,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             else if (stop != null) stop.finished();
             return;
         }
-        Link.Peer pc = link.peer("pc");
-        if (stop != null) { if (pc != null && pc.speaking) stop.mic(b, new short[b.length], 0); else stop.finished(); }
+        boolean there = false;
+        for (Link.Peer p : link.connected()) there |= p.speaking;
+        if (stop != null) { if (there) stop.mic(b, new short[b.length], 0); else stop.finished(); }
         if (here) synchronized (session) {
             if (wake.feed(b)) {
                 fed += b.length;
@@ -540,7 +628,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         else { ears.reset(); ears.learn(b); }
         if (state == State.SPEAKING) { lastActivity = now; set(live != null && open ? State.LISTENING : rest()); }
         if (toolsRunning > 0) return;
-        if (told && now > quietUntil) { told = false; talking(false); }
+        for (Link.Peer p : link.connected()) if (p.told && now > p.quietUntil) synchronized (turns) { p.told = false; talking(p, false); }
         if (live != null && now - lastActivity > (toolsOf != link.toolsVersion || !modesOf.equals(modes()) ? 4000
                 : !open ? IDLE_MUTED : night() ? IDLE_NIGHT : IDLE)) endSession();
     }
@@ -552,7 +640,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         if (v == Ears.Verdict.THEIRS) return;
         if (v != Ears.Verdict.ROOM) {
             lastActivity = now;
-            if (told) hushPc(now + 6000);
+            for (Link.Peer p : link.connected()) if (p.told) hush(p, now + 6000);
         }
         synchronized (session) {
             if (live != null) { for (short[] s : sound) live.audio(s); return; }
@@ -647,17 +735,17 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                 String r = "";
                 // The network may be gone just now: it comes back in seconds, and an unanswered PIN looks like a wrong one.
                 for (int i = 0; i < 60 && !r.matches("(?s)(ok|again|cancel|none).*") && !r.contains("not available"); i++) {
-                    Link.Peer pc = link.peer("pc");
+                    Link.Peer pc = link.peer(tools.asked);
                     if (pc == null) { Thread.sleep(250); continue; }
                     try { r = pc.call("pin", new JSONObject().put("text", said)); } catch (Exception e) { r = ""; Thread.sleep(250); }
                 }
                 // A program opened before the PIN existed: it goes on running the old one until it is opened again.
-                if (r.contains("not available")) r = "cancel: a Winee aberta no PC é de uma versão antiga, que não conhece o PIN. "
-                        + "Nada foi feito. Peça para ele fechar e abrir a Winee no PC; desta vez, só clicando na tela do PC.";
-                if (r.isEmpty() || r.startsWith("status=")) r = "cancel: não consegui falar com o PC; nada foi feito.";
+                if (r.contains("not available")) r = "cancel: a Winee aberta no computador é de uma versão antiga, que não conhece o PIN. "
+                        + "Nada foi feito. Peça para ele fechar e abrir a Winee lá; desta vez, só clicando na tela do computador.";
+                if (r.isEmpty() || r.startsWith("status=")) r = "cancel: não consegui falar com o computador; nada foi feito.";
                 if (!r.startsWith("ok") && !r.startsWith("again") && !r.startsWith("cancel")) return;
                 if (!r.startsWith("again")) pinUntil = 0;
-                Log.add("PIN: " + (r.startsWith("ok") ? "certo." : r.contains("errado") ? "errado." : r.contains("antiga") ? "a Winee do PC precisa ser fechada e aberta." : "sem resposta do PC."));
+                Log.add("PIN: " + (r.startsWith("ok") ? "certo." : r.contains("errado") ? "errado." : r.contains("antiga") ? "a Winee do computador precisa ser fechada e aberta." : "sem resposta do computador."));
                 for (int i = 0; i < 15 && System.currentTimeMillis() < playEnd; i++) Thread.sleep(200);
                 type("(Aviso do aplicativo, que conferiu o PIN: " + r + " Diga isso em uma frase curta, sem citar número."
                         + (r.startsWith("cancel") ? " Esse pedido acabou: se ele pedir de novo, chame a ferramenta de novo.)" : ")"));
@@ -677,7 +765,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         lastActivity = System.currentTimeMillis();
         if (state == State.SPEAKING) set(live != null && hears() ? State.LISTENING : rest());
         toPc("audio_stop", null);
-        if (forPc) toPc("stop", null);
+        Link.Peer theirs = playFor;
+        if (theirs != null) send(theirs, "stop", null);
         if (state == State.THINKING || state == State.CONNECTING) endSession();
     }
 
@@ -739,9 +828,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         set(rest());
     }
 
-    private void talking(boolean on) {
-        Link.Peer pc = link.peer("pc");
-        if (pc != null) remote.execute(() -> {             // in order: on, then off
+    private void talking(Link.Peer pc, boolean on) {
+        remote.execute(() -> {                             // in order: on, then off
             try { pc.send(new JSONObject().put("t", "talking").put("on", on)); } catch (Exception e) { pc.close(); }
         });
     }
@@ -786,7 +874,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             generating = true;
             if (dropping) return;
             spokeAt = System.currentTimeMillis();
-            forPc = false;
+            playFor = null;
             long now = System.currentTimeMillis();
             playEnd = Math.max(now + 150, playEnd) + pcm.length / 48;
             lastActivity = playEnd;
@@ -813,7 +901,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         @Override public void onTurnComplete() {
             generating = dropping = false;
             flushLog();
-            quietUntil = Math.max(playEnd, System.currentTimeMillis()) + 1000;
+            for (Link.Peer p : link.connected()) p.quietUntil = Math.max(playEnd, System.currentTimeMillis()) + 1000;
             if (speaksOn("pc")) toPc("audio_end", null);
             if (muteNext && toolsRunning == 0) work.execute(() -> {
                 muteNext = false;

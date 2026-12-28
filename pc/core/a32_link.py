@@ -10,13 +10,14 @@ MERGING
     Three-way, against what both had after the last sync, so whichever side
     changed something wins and nobody has to be "the master". Changed on both:
     the newer one stays, and a note page keeps the other as a "conflito" copy.
-    A page is never removed here because of the phone.
+    A page removed on another computer goes to the vault's .trash here, unless it
+    was changed here since; many at once are taken for an accident and put back.
 
 WHO LISTENS, WHO SPEAKS
     The phone keeps the choice ("route") and tells this side when it changes.
-    `mic` is pc, cerebro or todos; `voice` is those or auto, which answers where
-    it was heard. With both listening, this side claims what it also heard, so
-    only one of them answers.
+    `mic` is a computer's id (core/device), cerebro or todos; `voice` is those or
+    auto, which answers where it was heard. With several listening, this side
+    claims what it also heard and says when it hears someone, so only one answers.
 
 SECURITY
     Every frame is AES-256-GCM under a secret agreed on when pairing (see
@@ -42,9 +43,9 @@ from datetime import datetime
 from pathlib import Path
 
 PORT = 47631
-NAME = "PC Berad0o"
-SPOKEN_NAME = "PC Berado"             # as it is said out loud: the zero would be read as a number
 current: "A32Link | None" = None      # the running link, for actions/onde_ouvir.py
+from core.device import ID, NAME, WHERE       # noqa: E402
+
 _BASE = Path(__file__).resolve().parent.parent / "memory" / "sync_a32.json"
 _CATEGORIES = ("identity", "preferences", "projects", "relationships", "wishes", "notes")
 
@@ -162,6 +163,12 @@ def merge_files(base: dict, here: dict, there: dict, texts: dict | None = None) 
             to_here[path] = to_there[path] = new
             to_here[copy] = to_there[copy] = old
     return to_here, to_there, gone
+
+
+def removed_elsewhere(base: dict, here: dict, there: dict) -> list:
+    """Pages another computer removed: the same here as when both had them, and gone from the phone."""
+    gone = [p for p in here if p not in there and p in base and _hash(here[p][1]) == base[p]]
+    return [] if len(gone) > max(5, len(here) // 3) else gone
 
 
 def _hash(text: str) -> str:
@@ -330,7 +337,7 @@ def pair(code: str) -> str:
                     "sha256", code.encode(), salt, 200_000, 32)):
                 continue
             secret = secrets.token_bytes(32).hex()
-            device = (load_api_keys().get("a32_link") or {}).get("id") or "pc"
+            device = (load_api_keys().get("a32_link") or {}).get("id") or ID
             wire.send({"t": "pair", "id": device, "name": NAME, "key": secret,
                        "settings": _settings()})
             if wire.receive().get("t") == "paired":
@@ -379,12 +386,12 @@ class A32Link:
 
     @property
     def mic_elsewhere(self) -> bool:
-        """Only the phone listens. Without the phone this never holds."""
-        return self.connected and self.mic == "cerebro"
+        """Only another device listens. Without the phone this never holds."""
+        return self.connected and self.mic not in ("todos", ID)
 
     def voice_goes(self) -> tuple[bool, bool]:
-        """(here, on the phone) for something this side says."""
-        if not self.connected or self.voice in ("auto", "pc"):
+        """(here, through the phone) for something this side says. The phone passes it on to another computer."""
+        if not self.connected or self.voice in ("auto", ID):
             return True, False
         return self.voice == "todos", True
 
@@ -401,12 +408,12 @@ class A32Link:
         """What is really on, on both sides, and where an answer is heard."""
         here = "ligado" if self._tell("brain_hears") else "desligado"
         if not self.connected:
-            return {"microfone_pc": here, "microfone_cerebro": "desconectado", "resposta": "so no PC"}
+            return {f"microfone_{ID}": here, "microfone_cerebro": "desconectado", "resposta": f"so neste computador ({NAME})"}
         there = self.ask("estado", {}, timeout=5)
-        return {"microfone_pc": here,
+        return {f"microfone_{ID}": here,
                 "microfone_cerebro": {"on": "ligado", "off": "desligado"}.get(there.strip(), "nao respondeu"),
-                "resposta": {"pc": "so no PC", "cerebro": "so no Cerebro", "todos": "no PC e no Cerebro"}.get(
-                    self.voice, "no aparelho que ouviu o pedido (agora, o PC)")}
+                "resposta": f"no aparelho que ouviu o pedido (agora, {NAME})" if self.voice == "auto"
+                else "so no " + WHERE.get(self.voice, self.voice) if self.voice != "todos" else WHERE["todos"]}
 
     def ask(self, name: str, args: dict, timeout: float = 15) -> str:
         """Run a command on the phone and wait for what it says."""
@@ -428,6 +435,10 @@ class A32Link:
     def speaking(self, on: bool) -> None:
         """This side began or ended speaking aloud. Never blocks."""
         self._extra.put({"t": "speaking", "on": bool(on)})
+
+    def heard(self, on_for: float) -> None:
+        """Someone is heard here, with the microphone on for so long. Never blocks."""
+        self._extra.put({"t": "voice", "age": round(on_for, 1)})
 
     def used(self, tokens: int) -> None:
         """What an answer here cost. The phone adds it up; while it is away it waits here."""
@@ -453,6 +464,9 @@ class A32Link:
         """24 kHz int16 speech for the phone's speaker. Never blocks."""
         self._sound.put(pcm)
 
+    def sound_end(self) -> None:
+        self._sound.put(b"")
+
     def sound_stop(self) -> None:
         try:
             while True:
@@ -467,7 +481,7 @@ class A32Link:
             if wire is None:
                 continue
             try:
-                wire.send({"t": "audio_stop"} if pcm is None else
+                wire.send({"t": "audio_stop"} if pcm is None else {"t": "audio_end"} if not pcm else
                           {"t": "audio", "d": base64.b64encode(pcm).decode()})
             except Exception as e:
                 print(f"[A32] sound not sent: {e}")
@@ -708,6 +722,9 @@ class A32Link:
         mine = self._files()
         if not mine and there:
             base = {}                    # an emptied folder is an accident, not a decision
+        trash = removed_elsewhere(base.get("files") or {}, mine, there)
+        for path in trash:
+            del mine[path]
         to_here, to_there, gone = merge_files(base.get("files") or {}, mine, there,
                                                 base.get("texts"))
 
@@ -722,6 +739,11 @@ class A32Link:
             return False
 
         folder = vault.root()
+        for path in trash:
+            page, bin_ = folder / path, folder / ".trash"
+            if page.is_file() and _hash(page.read_bytes().decode("utf-8-sig", "replace").replace("\r\n", "\n")) == base["files"][path]:
+                bin_.mkdir(exist_ok=True)
+                os.replace(page, bin_ / f"{page.stem} {datetime.now():%Y-%m-%d %H-%M-%S}.md")
         for path, (mtime, text) in to_here.items():
             target = folder / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -738,6 +760,6 @@ class A32Link:
                                         "files": {p: _hash(t) for p, t in files.items()},
                                         "texts": {p: files[p] for p in MERGED_BY_PARTS if p in files}},
                                        ensure_ascii=False), "\n")
-        if to_here or to_there or gone or _flat(shared) != _flat(here):
+        if to_here or to_there or gone or trash or _flat(shared) != _flat(here):
             self._log("SYS: Minhas Memórias sincronizadas com o celular.")
         return True

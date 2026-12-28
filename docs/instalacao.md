@@ -53,7 +53,13 @@ A primeira montagem cria o `winee.keystore`. Guarde esse arquivo: sem ele não d
 
 No celular, permita o microfone, o uso sem restrição de bateria e "Aparecer sobre outros apps", que é o que deixa a Winee voltar sozinha.
 
-## Ligar os dois
+O `construir.ps1` da pasta `aplicativo/` monta o programa para os celulares de outras pessoas. Rode-o antes do da pasta `celular/`: assim o Cérebro leva esse aplicativo junto e pode passá-lo por Bluetooth.
 
-1. No celular, toque em **Parear aparelho**.
-2. No PC, abra **Controles**, depois **Parear celular**, e digite o código.
+## Notebook
+
+Em `pc\tools\notebook`, o `montar.ps1` cria uma pasta para copiar ao notebook, e o `INSTALAR.cmd` de dentro dela instala ou atualiza. A pasta leva a chave da API e as notas: não publique nem empreste.
+
+## Ligar os aparelhos
+
+1. No celular, toque em **Parear**.
+2. No PC ou no notebook, abra **Controles**, depois **Parear celular**, e digite o código.

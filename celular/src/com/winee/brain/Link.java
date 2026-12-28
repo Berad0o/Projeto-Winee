@@ -27,7 +27,7 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
- * The hub: the PC (and later the notebook and the other phone) connects here.
+ * The hub: the PC and the notebook connect here, each under its own id.
  *
  * Frames are a 4-byte length and a payload. The first frame each way is plain
  * JSON with a random number; everything after it is AES-256-GCM under a key made
@@ -58,8 +58,11 @@ final class Link {
         void setRoute(String mic, String voice);
         /** This device's microphone is open for requests now. */
         boolean hears();
-        void playRemote(byte[] pcm24k);
-        void stopRemote();
+        void playRemote(Peer from, byte[] pcm24k);
+        void endRemote(Peer from);
+        void stopRemote(Peer from);
+        /** A voice is being heard there, with the microphone on for this long. */
+        void voice(Peer p, long onFor);
         /** It is speaking aloud there, or stopped. */
         void speaks(Peer p, boolean on);
         /** Its own conversation cost this much. */
@@ -110,6 +113,9 @@ final class Link {
     Peer peer(String id) { return peers.get(id); }
 
     Iterable<Peer> connected() { return peers.values(); }
+
+    /** Paired once, here now or not. */
+    boolean knows(String id) { return store.prefs.contains("peer_" + id); }
 
     void tellAll(JSONObject m) {
         for (Peer p : peers.values()) new Thread(() -> {
@@ -207,7 +213,7 @@ final class Link {
             if (old != null) old.close();
             if (other) toolsVersion++;
             p.send(new JSONObject().put("t", "hello").put("addrs", addresses()));
-            if (host != null) p.send(host.route(false));
+            if (host != null) p.send(host.route(false));          // the others hear of it through onPeers
             Log.add(p.name + " conectado.");
             onPeers.run();
             s.setSoTimeout(45_000);                         // it pings every 15 s
@@ -254,15 +260,23 @@ final class Link {
         switch (m.optString("t")) {
             case "ping": p.send(new JSONObject().put("t", "pong")); break;
             case "pull": p.send(store.snapshot()); break;
-            case "push": p.send(new JSONObject().put("t", "applied").put("ok", store.apply(m))); break;
+            case "push": {
+                boolean ok = store.apply(m);
+                p.send(new JSONObject().put("t", "applied").put("ok", ok));
+                if (ok && store.news) for (Peer o : peers.values())
+                    if (o != p) try { o.send(new JSONObject().put("t", "changed")); } catch (Exception ignored) { }   // it reconnects and syncs
+                break;
+            }
             case "mine": p.claims.offer(m); break;
             case "set_route": if (host != null) host.setRoute(m.optString("mic"), m.optString("voice")); break;
             case "audio":
-                if (host != null) host.playRemote(android.util.Base64.decode(m.optString("d"), 0));
+                if (host != null) host.playRemote(p, android.util.Base64.decode(m.optString("d"), 0));
                 break;
+            case "audio_end": if (host != null) host.endRemote(p); break;
+            case "voice": if (host != null) host.voice(p, (long) (m.optDouble("age", 0) * 1000)); break;
             case "speaking": if (host != null) host.speaks(p, m.optBoolean("on")); break;
             case "used": if (host != null) host.used(m.optLong("tokens")); break;
-            case "audio_stop": if (host != null) host.stopRemote(); break;
+            case "audio_stop": if (host != null) host.stopRemote(p); break;
             case "call":
                 new Thread(() -> {
                     try {
@@ -294,6 +308,10 @@ final class Link {
         private final AtomicInteger calls = new AtomicInteger();
         String id, name = "", mac = "", version = "";
         volatile boolean speaking;
+        // Whose turn it is (BrainService): when it last heard someone, since when its microphone
+        // is on, until when it was asked to stay quiet, and when it last got another one's answer to play.
+        volatile long voiceAt, onSince, quietUntil, playsFor;
+        volatile boolean told;
         JSONArray tools;
 
         Peer(Socket s) { super(s, true); }

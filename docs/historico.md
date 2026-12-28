@@ -2,6 +2,14 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.12, Cérebro 0.4.0 e aplicativo 0.3.0 (28/12/2026)
+- Winee para o notebook: o mesmo programa do PC, com identidade própria. Um script monta a pasta e outro instala ou atualiza, sem mexer nas configurações de lá.
+- Três aparelhos na mesma conta: por voz, em qualquer um, escolhe-se quem ouve e quem fala. Quando dois computadores ouvem a mesma frase, só um responde.
+- Minhas Memórias iguais nos três, passando pelo celular. Uma página apagada em um computador vai para a lixeira do outro; muitas de uma vez são tratadas como acidente e voltam.
+- O Cérebro passa o aplicativo por Bluetooth para o Android de outra pessoa e, depois, as versões novas. A pessoa sempre confirma, e o aplicativo só aceita uma versão mais nova assinada com a mesma chave.
+- No aplicativo, "desinstalar" por voz ou por escrito abre a desinstalação do Android.
+- Ainda não testado: a instalação em um notebook real e o envio por Bluetooth entre dois celulares reais.
+
 ## PC 0.1.11, Cérebro 0.3.0 e aplicativo 0.2.0 (28/12/2026)
 - Uso do dia em porcentagem, em um botão pequeno, no celular e no PC. É uma estimativa: a API informa quanto cada resposta gastou, mas não quanto resta.
 - As outras pessoas dividem até 70% desse uso; o administrador não tem limite.

@@ -42,13 +42,13 @@ final class Tools {
                 "action", "add (anota) | replace (troca uma linha) | remove (apaga uma linha)",
                 "text", "add e replace: a linha nova, em português",
                 "old", "replace e remove: palavras da linha que muda"));
-        out.put(fn("onde_ouvir", "Escolhe qual microfone ouve e por onde sai a resposta: o PC, o Cérebro (este "
-                        + "celular) ou os dois. Para pedidos como 'mude o microfone para o PC', 'ligue todos os "
+        out.put(fn("onde_ouvir", "Escolhe qual microfone ouve e por onde sai a resposta: o PC, o notebook, o Cérebro (este "
+                        + "celular) ou todos. Para pedidos como 'mude o microfone para o PC', 'ligue todos os "
                         + "microfones', 'responda pelo Cérebro', 'responda onde eu falar'. Mude só o que foi pedido. "
                         + "SEM NENHUM valor, não muda nada e diz quais microfones estão ligados agora e por onde sai a resposta: "
                         + "chame assim sempre que perguntarem isso, nunca responda de memória.",
-                "mic", "quem ouve: pc | cerebro | todos",
-                "voice", "quem fala: pc | cerebro | todos | auto (onde foi ouvido)"));
+                "mic", "quem ouve: pc | notebook | cerebro | todos",
+                "voice", "quem fala: pc | notebook | cerebro | todos | auto (onde foi ouvido)"));
         out.put(fn("desligar_microfone", "Desliga o seu microfone. Use quando o usuário disser só 'Winee Off', "
                 + "ou pedir para você se mutar ou parar de ouvir. Nunca por conta própria."));
         out.put(fn("volume_celular", "Muda o volume desta caixa de som, o celular onde você está.",
@@ -74,30 +74,59 @@ final class Tools {
                 "action", "adicionar | ver | remover | limpar (só se pedirem para esvaziar a lista)",
                 "lista", "o nome, como Compras; Notas para anotações soltas; vazio em ver diz quais existem",
                 "itens", "os itens, separados por ponto e vírgula"));
+        out.put(fn("celular_bluetooth", "Passa a Winee para o celular Android de OUTRA pessoa, pareado por Bluetooth com este: instala pela "
+                        + "primeira vez ou manda a versão nova. 'Instala a Winee no celular conectado', 'passa a atualização para o celular do "
+                        + "João', 'quais celulares estão no Bluetooth?'. Só quando ele pedir. A outra pessoa sempre confirma na tela dela.",
+                "action", "procurar (diz quais há) | instalar (primeira vez, ou se atualizar não funcionar) | atualizar (já tem a Winee, aberta na tela)",
+                "celular", "o nome, como ele disse; vazio se não disse"));
         out.put(Modes.declaration(", no celular e no PC"));
         out.put(fn("sobre_voce", "Como você mesma está agora: versão no celular, no PC e nos outros celulares, modos e horário "
                 + "automático, microfones, por onde sai a voz, uso de hoje, quem está conectado e o que está funcionando. Chame sempre que "
                 + "perguntarem algo sobre você, sua versão, seu limite de uso ou se algo seu funciona; nunca responda isso de memória."));
         out.put(fn("ligar_computador", "Liga um computador desligado, pela rede. Só envia o sinal: diga que "
-                + "enviou, nunca que ligou.", "device", "qual, pelo identificador; vazio para o PC Berad0o"));
-        for (String id : computers()) {
+                + "enviou, nunca que ligou.", "device", String.join(" | ", computers()) + "; vazio para o PC"));
+        // What two computers offer is declared once, with a field that says which: twice would cost twice, every turn.
+        List<String> ids = computers();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String id : ids) {
             JSONArray offers = new JSONArray(store.prefs.getString("tools_" + id, "[]"));
             for (int i = 0; i < offers.length(); i++) {
                 JSONObject t = offers.getJSONObject(i);
-                t.put("name", id + "_" + t.getString("name"));
-                t.put("description", "[No aparelho: " + store.prefs.getString("name_" + id, id) + "] "
-                        + t.optString("description"));
+                if (!seen.add(t.getString("name"))) continue;
+                t.put("name", "pc_" + t.getString("name"));
+                t.put("description", "[No computador] " + t.optString("description"));
+                if (ids.size() > 1) {
+                    JSONObject given = t.optJSONObject("parameters");
+                    if (given == null) t.put("parameters", given = new JSONObject().put("type", "OBJECT"));
+                    if (given.optJSONObject("properties") == null) given.put("properties", new JSONObject());
+                    given.getJSONObject("properties").put("aparelho", new JSONObject().put("type", "STRING")
+                            .put("description", String.join(" | ", ids) + "; vazio se ele não disse em qual"));
+                }
                 out.put(t);
             }
         }
         return out;
     }
 
+    /** The PC first. */
     private List<String> computers() {
         List<String> ids = new java.util.ArrayList<>();
         for (String k : store.prefs.getAll().keySet()) if (k.startsWith("tools_")) ids.add(k.substring(6));
+        ids.sort((a, b) -> a.equals("pc") ? -1 : b.equals("pc") ? 1 : a.compareTo(b));
         return ids;
     }
+
+    volatile String asked = "pc";                         // the computer of the last request: a PIN said now is for it
+
+    /** Which computer a request is for. Not said, it is the PC, or whichever is on. */
+    private String pick(String said) {
+        String s = Store.fold(said);
+        for (String id : computers()) if (!s.isEmpty() && (s.equals(id) || s.startsWith(id + " "))) return id;
+        if (link.peer("pc") == null) for (Link.Peer p : link.connected()) return p.id;
+        return "pc";
+    }
+
+    private String name(String id) { return store.prefs.getString("name_" + id, id); }
 
     /** Waits out a short loss of the network: the computer tries again every 8 seconds. */
     private Link.Peer reach(String id) throws InterruptedException {
@@ -129,14 +158,15 @@ final class Tools {
                 case "minhas_memorias": return vault(a.optString("action", "index"), a.optString("query"));
                 case "atualizar_projeto_winee":
                     store.editProject(a.optString("action"), a.optString("text"), a.optString("old"));
-                    return "ok, página atualizada" + (link.peer("pc") != null ? "" : "; o PC recebe quando ligar");
+                    return "ok, página atualizada" + "; os computadores que estiverem desligados recebem quando ligarem";
                 case "onde_ouvir": {
                     String mic = a.optString("mic"), voice = a.optString("voice");
                     if ((mic + voice).isEmpty()) return where();
-                    if (!mic.matches("|pc|cerebro|todos") || !voice.matches("|pc|cerebro|todos|auto"))
-                        return "failed: mic é pc, cerebro ou todos; voice é pc, cerebro, todos ou auto";
-                    if (link.peer("pc") == null && (mic + voice).contains("pc"))
-                        return "failed: o PC não está conectado; por enquanto só o Cérebro ouve e fala";
+                    for (String w : new String[]{mic, voice}) {
+                        if (w.matches("|cerebro|todos") || w == voice && w.equals("auto")) continue;
+                        if (!link.knows(w)) return "failed: mic é pc, notebook, cerebro ou todos; voice é um desses ou auto. O notebook só vale depois de pareado";
+                        if (link.peer(w) == null) return "failed: " + name(w) + " não está conectado agora";
+                    }
                     link.host.setRoute(mic, voice);
                     return "ok: " + link.host.route(false);
                 }
@@ -145,6 +175,7 @@ final class Tools {
                 case "agenda": return Day.agenda(context, a.optString("dia").trim(), number(a.optString("dias"), 1));
                 case "lista": return Day.list(store, a.optString("action", "ver"), a.optString("lista"), a.optString("itens"));
                 case "modo": return ((BrainService) link.host).modes.tool(a);
+                case "celular_bluetooth": return Near.run((BrainService) link.host, a.optString("action", "procurar"), a.optString("celular"));
                 case "sobre_voce": return about();
                 case "resumo_do_dia": return summary();
                 case "volume_celular": {
@@ -167,12 +198,15 @@ final class Tools {
                 }
                 default:
                     if (name.endsWith("_pin")) return "failed: ferramenta desconhecida";   // only what the user said is judged
-                    for (String id : computers())
-                        if (name.startsWith(id + "_")) {
-                            Link.Peer p = reach(id);
-                            if (p != null) return p.call(name.substring(id.length() + 1), a);
-                            return "failed: " + store.prefs.getString("name_" + id, id) + " está desligado ou fora da rede";
-                        }
+                    if (name.startsWith("pc_")) {
+                        String id = pick(a.optString("aparelho"));
+                        a.remove("aparelho");
+                        Link.Peer p = reach(id);
+                        if (p == null) return "failed: " + name(id) + " está desligado ou fora da rede";
+                        asked = id;
+                        String r = p.call(name.substring(3), a);
+                        return computers().size() > 1 ? "[" + p.name + "] " + r : r;
+                    }
                     return "failed: ferramenta desconhecida";
             }
         } catch (Exception e) {
@@ -193,9 +227,12 @@ final class Tools {
         BrainService s = (BrainService) link.host;
         StringBuilder b = new StringBuilder("ok. CÉREBRO (este celular): versão ").append(s.version()).append(", ligado há ")
                 .append(s.minutesOn()).append(" minutos; ").append(s.working()).append(".\nMODOS: ").append(s.modes.describe()).append(".\n");
-        Link.Peer pc = link.peer("pc");
-        b.append("PC: ").append(pc == null ? "desconectado; última versão vista: " + store.prefs.getString("version_pc", "desconhecida")
-                : "conectado, versão " + (pc.version.isEmpty() ? "antiga, de antes de ela se informar" : pc.version)).append(".\nMICROFONES E VOZ: ");
+        for (String id : computers()) {
+            Link.Peer pc = link.peer(id);
+            b.append(name(id)).append(": ").append(pc == null ? "desconectado; última versão vista: " + store.prefs.getString("version_" + id, "desconhecida")
+                    : "conectado, versão " + (pc.version.isEmpty() ? "antiga, de antes de ela se informar" : pc.version)).append(".\n");
+        }
+        b.append("MICROFONES E VOZ: ");
         try { b.append(where().replaceFirst("^ok: ", "")); } catch (Exception e) { b.append("o PC não respondeu"); }
         b.append(".\nUSO: ").append(s.usage.describe()).append(".\nOUTROS CELULARES CONECTADOS: ").append(s.guests.describe());
         String next = Reminders.next(context);
@@ -208,27 +245,28 @@ final class Tools {
     private String summary() {
         JSONObject none = new JSONObject();
         java.util.concurrent.CompletableFuture<String> pc = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-            Link.Peer p = link.peer("pc");
-            try { return p == null ? "desligado ou fora da rede" : p.call("system_status", none); }
+            Link.Peer p = link.peer(pick(""));
+            try { return p == null ? "desligado ou fora da rede" : p.name + ": " + p.call("system_status", none); }
             catch (Exception e) { return "não respondeu"; }
         });
         String agenda = run("agenda", none), weather = run("clima", none), status;
         try { status = pc.get(8, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { status = "não respondeu"; }
         return "TEMPO: " + weather + "\nAGENDA DE HOJE: " + agenda + "\nLEMBRETES (diga só os de hoje): "
-                + Reminders.list(context) + "\nPC (uma frase; detalhe só se algo estiver errado): " + status;
+                + Reminders.list(context) + "\nCOMPUTADOR (uma frase; detalhe só se algo estiver errado): " + status;
     }
 
     /** What is really on, asked of each side at this moment. */
     private String where() throws Exception {
         String voice = link.host.route(false).optString("voice");
-        Link.Peer pc = link.peer("pc");
-        String there = pc == null ? "desconectado" : pc.call("microphone", new JSONObject().put("state", "status"));
-        there = there.contains("microphone=on") ? "ligado" : there.contains("microphone=off") ? "desligado"
-                : pc == null ? there : "não respondeu";
-        String out = pc == null || voice.equals("cerebro") ? "só no Cérebro" : voice.equals("pc") ? "só no PC"
-                : voice.equals("todos") ? "no PC e no Cérebro" : "no aparelho que ouviu o pedido (agora, o Cérebro)";
-        return "ok: microfone do Cérebro (este celular): " + (link.host.hears() ? "ligado" : "desligado")
-                + "; microfone do PC Berad0o: " + there + "; a resposta sai " + out;
+        StringBuilder b = new StringBuilder("ok: microfone do Cérebro (este celular): ").append(link.host.hears() ? "ligado" : "desligado");
+        for (String id : computers()) {
+            Link.Peer pc = link.peer(id);
+            String there = pc == null ? "desconectado" : pc.call("microphone", new JSONObject().put("state", "status"));
+            b.append("; microfone do ").append(name(id)).append(": ").append(there.contains("microphone=on") ? "ligado"
+                    : there.contains("microphone=off") ? "desligado" : pc == null ? there : "não respondeu");
+        }
+        return b.append("; a resposta sai ").append(voice.equals("cerebro") ? "só no Cérebro" : voice.equals("todos") ? "em todos os aparelhos"
+                : voice.equals("auto") ? "no aparelho que ouviu o pedido (agora, o Cérebro)" : "só no " + name(voice)).toString();
     }
 
     private String vault(String action, String query) throws Exception {
@@ -277,22 +315,25 @@ final class Tools {
                 b.append(e.getValue()).append(" (").append(id).append("): ")
                         .append(link.peer(id) != null
                                 ? "conectado; " : "sem ligação neste instante, mas pode voltar logo; ")
-                        .append("as ferramentas dele começam com ").append(id).append("_. Use-as sempre que pedirem: "
-                                + "se ele estiver desligado, a resposta avisa, e aí ligar_computador tenta ligar. ");
+                        ;
             }
+        if (any) b.append("As ferramentas dos computadores começam com pc_. Use-as sempre que pedirem: se ele estiver "
+                + "desligado, a resposta avisa, e aí ligar_computador tenta ligar. ");
+        if (computers().size() > 1) b.append("As mesmas ferramentas valem para todos: diga em qual no campo aparelho, só quando ele "
+                + "disser; se não disser, deixe vazio, que vai para o PC ou, com ele desligado, para o notebook. ");
         if (!any) b.append("Nenhum computador pareado ainda. ");
         if (link.host != null) {
             b.append("Este celular é o Cérebro. Mude quem ouve e quem fala com onde_ouvir; sem valores, ela diz "
                     + "quais microfones estão ligados e por onde sai a resposta. ");
         }
-        if (!user.isEmpty()) b.append("O perfil em uso neste aparelho e no PC é ").append(user).append(" ADM, o do administrador: se perguntarem qual perfil está logado, diga esse nome. ");
+        if (!user.isEmpty()) b.append("O perfil em uso neste aparelho e nos computadores é ").append(user).append(" ADM, o do administrador: se perguntarem qual perfil está logado, diga esse nome. ");
         b.append("Os comandos chegam ao computador mesmo com o microfone dele ou o seu desligado. Para pesquisar na "
-                + "internet use pc_web_search; se falhar, diga que sem o PC não consegue pesquisar. "
-                + "Desligar ou reiniciar o PC pede confirmação: o usuário fala o PIN ou clica na tela do PC. A cada pedido, "
+                + "internet use pc_web_search; se falhar, diga que sem um computador ligado não consegue pesquisar. "
+                + "Desligar ou reiniciar um computador pede confirmação: o usuário fala o PIN ou clica na tela dele. A cada pedido, "
                 + "mesmo repetido na mesma conversa, chame a ferramenta de novo ANTES de falar em PIN: o pedido anterior "
                 + "já acabou, e sem ela o PIN não vale nada. Só quando ela avisar, peça o PIN. Quem confere é o aplicativo, que manda o resultado: ao ouvir o número, "
                 + "diga só \"Conferindo.\", nunca repita nem guarde o número, e não diga que deu certo antes do aviso. "
-                + "Se o pedido não disser em qual aparelho, é no PC Berad0o. TV e ar-condicionado ainda não "
+                + "TV e ar-condicionado ainda não "
                 + "estão ligados a você: se pedirem, diga isso.\n");
         List<String> facts = store.facts("");
         if (!facts.isEmpty()) {
@@ -304,7 +345,7 @@ final class Tools {
         }
         b.append(store.digest(8000, 1500));
         BrainService s = (BrainService) link.host;
-        if (s != null) b.append("\nSOBRE VOCÊ MESMA\nVocê é a Winee Cérebro, versão ").append(s.version()).append(", neste celular; a versão do PC é outra. ")
+        if (s != null) b.append("\nSOBRE VOCÊ MESMA\nVocê é a Winee Cérebro, versão ").append(s.version()).append(", neste celular; as versões dos computadores são outras. ")
                 .append(Modes.WHAT).append("Agora: ").append(s.modes.describe()).append(". ").append(HOW)
                 .append("Para o que pode mudar (versões, uso, microfones, conexões, se algo funciona), chame sobre_voce.\n").append(s.modes.prompt());
         return b.toString();
