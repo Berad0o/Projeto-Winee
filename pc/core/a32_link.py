@@ -582,6 +582,9 @@ class A32Link:
         from core import inputlock, outcome
         if inputlock.held():
             return outcome.failed(name, "this computer is locked")
+        if name == "pin":                    # what the user said there while core/confirm waits; no model can send it
+            from core import confirm
+            return confirm.hear(str(args.get("text", ""))) or "none"
         if name == "system_status":
             from actions.system_monitor import get_system_status
             return json.dumps(get_system_status())

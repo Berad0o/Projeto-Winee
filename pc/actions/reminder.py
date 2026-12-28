@@ -4,8 +4,10 @@ import platform
 import shutil
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+
+from core import outcome
 
 _CNW: dict = (
     {"creationflags": subprocess.CREATE_NO_WINDOW}
@@ -54,7 +56,7 @@ notified = False
 
 try:
     from plyer import notification
-    notification.notify(title="J.A.R.V.I.S Reminder", message=message, timeout=15)
+    notification.notify(title="Winee", message=message, timeout=15)
     notified = True
 except Exception:
     pass
@@ -62,7 +64,7 @@ except Exception:
 if not notified:
     try:
         from win10toast import ToastNotifier
-        ToastNotifier().show_toast("J.A.R.V.I.S Reminder", message, duration=15, threaded=False)
+        ToastNotifier().show_toast("Winee", message, duration=15, threaded=False)
         notified = True
     except Exception:
         pass
@@ -90,7 +92,7 @@ notified = False
 
 try:
     from plyer import notification
-    notification.notify(title="J.A.R.V.I.S Reminder", message=message, timeout=15)
+    notification.notify(title="Winee", message=message, timeout=15)
     notified = True
 except Exception:
     pass
@@ -98,7 +100,7 @@ except Exception:
 if not notified:
     try:
         import subprocess
-        script = 'display notification "{{}}" with title "J.A.R.V.I.S Reminder"'.format(
+        script = 'display notification "{{}}" with title "Winee"'.format(
             message.replace('"', '')
         )
         subprocess.run(["osascript", "-e", script], check=False)
@@ -113,7 +115,7 @@ notified = False
 
 try:
     from plyer import notification
-    notification.notify(title="J.A.R.V.I.S Reminder", message=message, timeout=15)
+    notification.notify(title="Winee", message=message, timeout=15)
     notified = True
 except Exception:
     pass
@@ -123,7 +125,7 @@ if not notified:
         import subprocess
         subprocess.run(
             ["notify-send", "--urgency=normal", "--expire-time=15000",
-             "J.A.R.V.I.S Reminder", message],
+             "Winee", message],
             check=False
         )
     except Exception:
@@ -154,7 +156,7 @@ def _schedule_windows(target_dt: datetime, task_name: str,
     xml_content = (
         '<?xml version="1.0" encoding="UTF-16"?>\n'
         '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
-        '  <RegistrationInfo><Description>J.A.R.V.I.S Reminder</Description></RegistrationInfo>\n'
+        '  <RegistrationInfo><Description>Winee</Description></RegistrationInfo>\n'
         '  <Triggers><TimeTrigger>\n'
         f'    <StartBoundary>{target_dt.strftime("%Y-%m-%dT%H:%M:%S")}</StartBoundary>\n'
         '    <Enabled>true</Enabled>\n'
@@ -291,15 +293,28 @@ def reminder(
     session_memory=None,
 ) -> str:
 
-    date_str = parameters.get("date", "").strip()
-    time_str = parameters.get("time", "").strip()
-    message  = parameters.get("message", "Reminder").strip()
+    on_phone = _on_phone(parameters)
+    if on_phone is not None:
+        return on_phone
+    if str(parameters.get("action") or "criar").strip() != "criar":
+        return outcome.failed("reminder", "listing and deleting need the phone (Cérebro), which is not connected")
+
+    date_str = str(parameters.get("date") or "").strip()
+    time_str = str(parameters.get("time") or "").strip()
+    message  = str(parameters.get("message") or "O tempo acabou").strip()
+    try:
+        ahead = float(parameters.get("in_seconds") or 0)
+    except (TypeError, ValueError):
+        ahead = 0
+    if ahead > 0:
+        at = datetime.now() + timedelta(seconds=ahead)
+        date_str, time_str = at.strftime("%Y-%m-%d"), at.strftime("%H:%M:%S")
 
     if not date_str or not time_str:
         return "I need both a date and a time to set a reminder."
 
     try:
-        target_dt = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
+        target_dt = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M:%S" if ahead > 0 else "%Y-%m-%d %H:%M")
     except ValueError:
         return "I couldn't parse that date or time. Please use YYYY-MM-DD and HH:MM."
 
@@ -345,6 +360,22 @@ def reminder(
     return f"Reminder set for {friendly_time}.{phone}"
 
 
+def _on_phone(p: dict) -> str | None:
+    """Kept by the phone that is the brain when it is connected: it is always on, so it goes
+    off with this computer turned off. None: not connected, this computer does it."""
+    try:
+        from core import a32_link
+        link = a32_link.current
+        if link is None or not link.connected:
+            return None
+        when = f"{p.get('date') or ''} {p.get('time') or ''}".strip()
+        args = {"action": p.get("action") or "criar", "text": p.get("message") or "", "when": when,
+                "in_seconds": str(p.get("in_seconds") or ""), "repeat": p.get("repeat") or "", "id": str(p.get("id") or "")}
+        return "On the phone (Cérebro): " + link.ask("lembrete", args)
+    except Exception as e:
+        return outcome.failed("reminder", f"{type(e).__name__}: {e}"[:160])
+
+
 def _add_spoken_routine(message: str, target_dt: datetime) -> str:
     try:
         from core.routines import desktop
@@ -387,10 +418,29 @@ def _mirror_to_cloud(message: str, target_dt: datetime) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "reminder",
-    "description": "Sets a timed reminder using Task Scheduler.",
+    "description": (
+        "Reminders, alarms and timers: 'me lembra de...', 'timer de 10 minutos', 'quais lembretes eu tenho', "
+        "'cancela o timer'. They go off on the phone (Cérebro), even with this computer off. For a timer or "
+        "'daqui a...' use in_seconds; for a set time, date and time. Say back the time in the result."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
+            "action": {
+                "type": "STRING",
+                "description": "criar (default) | listar | apagar"
+            },
+            "in_seconds": {
+                "type": "STRING",
+                "description": "Timer: how many seconds from now"
+            },
+            "repeat": {
+                "type": "STRING",
+                "description": "Empty | diario | dias_uteis | semanal"
+            },
+            "id": {
+                "type": "STRING",
+                "description": "apagar: the id from listar, or 'todos' if asked for all"
+            },
             "date": {
                 "type": "STRING",
                 "description": "Date in YYYY-MM-DD format"
@@ -401,14 +451,10 @@ TOOL = {
             },
             "message": {
                 "type": "STRING",
-                "description": "Reminder message text"
+                "description": "What to remind of, short, in Portuguese; may be empty for a timer. apagar: words of it"
             }
         },
-        "required": [
-            "date",
-            "time",
-            "message"
-        ]
+        "required": []
     },
     "handler": reminder,
 }

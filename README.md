@@ -25,6 +25,8 @@ O celular continua funcionando com o computador desligado.
 | **YouTube Music** | Usa os botões da página já aberta no navegador e confere se a ação aconteceu |
 | **Escolha de quem ouve e quem fala** | PC, celular ou os dois, por voz, sem duas respostas ao mesmo tempo |
 | **Sabe do próprio estado** | Diz quais microfones estão ligados, por onde responde e como está o PC, incluindo uso e temperatura da placa de vídeo |
+| **Lembretes e timers** | Tocam no celular na hora marcada, com o PC desligado e até sem internet |
+| **PIN falado** | Pedido antes de desligar o PC e de outras ações perigosas. Quem confere é o programa, não o modelo de voz |
 | **Memória no Obsidian** | Lê as notas e escreve em uma única página. PC e celular se sincronizam |
 | **Sempre ligada** | Reabre sozinha depois de travar ou de o celular reiniciar, com tela de descanso |
 

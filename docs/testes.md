@@ -13,6 +13,9 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 | Microfone bloqueado de propósito por alguns minutos | O vigia percebeu e reiniciou a escuta em cerca de 8 minutos |
 | Tela de descanso, ao receber "Winee On" e ao responder | Voltou à tela normal nos dois casos |
 | Celular reiniciado | Abriu sozinha em cerca de 2 minutos |
+| Timer de 20 segundos no A32 | Tocou menos de um décimo de segundo depois da hora |
+| Timer com Wi-Fi e dados desligados | Tocou na hora e avisou com a voz do próprio Android |
+| PIN falado no A32, com um PC simulado | Errado: avisou e nada foi feito. Certo: executou uma vez. O número não aparece no registro |
 
 ## Limites conhecidos
 

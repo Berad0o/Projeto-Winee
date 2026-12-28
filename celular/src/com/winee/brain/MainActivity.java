@@ -254,7 +254,9 @@ public class MainActivity extends Activity {
             route = "\nMicrofone: " + (muted && !elsewhere ? "desligado aqui" : BrainService.place(r.optString("mic")))
                     + "   Resposta: " + BrainService.place(r.optString("voice"));
         }
-        peers.setText(names.length() > 0 ? "Conectado: " + names + route : "Nenhum computador conectado");
+        String next = Reminders.next(this);
+        peers.setText((names.length() > 0 ? "Conectado: " + names + route : "Nenhum computador conectado")
+                + (next.isEmpty() ? "" : "\n" + next));
         log.setText(Log.text());
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }

@@ -40,10 +40,17 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from core import pin
+
 # A pending confirmation is abandoned after this long. Chosen to outlast a
 # normal "hang on, let me look at the screen" pause without leaving a live
 # shutdown button sitting on the HUD for the rest of the day.
 TIMEOUT_SECONDS = 90.0
+
+# Wrong PINs before the question is dropped, and how long none is heard after that.
+PIN_TRIES, PIN_REST = 3, 300.0
+_wrong = 0
+_rest_until = 0.0
 
 
 @dataclass
@@ -109,7 +116,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str],
     Returns the sentence the tool should hand back to the model — phrased as an
     instruction so the assistant asks the user out loud in their own language,
     rather than reading an English string verbatim."""
-    global _pending
+    global _pending, _wrong
 
     if _show_cb is None:
         # No interface bound (headless, or a very early call). Refuse rather
@@ -118,7 +125,11 @@ def request(key: str, title: str, detail: str, run: Callable[[], str],
         return (f"I cannot confirm '{title}' right now because the interface is "
                 f"not available, so I have not done it.")
 
+    spoken = pin.configured() and time.monotonic() >= _rest_until
+    if spoken:
+        detail = f"{detail} Diga o PIN ou clique abaixo."
     with _lock:
+        _wrong = 0
         _pending = _Pending(key=key, title=title, detail=detail,
                             run=run, at=time.monotonic(),
                             report=report, on_cancel=on_cancel)
@@ -132,6 +143,13 @@ def request(key: str, title: str, detail: str, run: Callable[[], str],
         return f"Could not ask for confirmation: {e}. Nothing was done."
 
     _log(f"SYS: Aguardando confirmação — {title}")
+    if spoken:
+        return (
+            f"[CONFIRMATION_PENDING] Waiting for the user's PIN to: {title}. Ask for the PIN in ONE short "
+            f"sentence in Portuguese (they may also click on the computer's screen). The application checks it by "
+            f"itself and tells you the result: when the user says a number, say only 'Conferindo.', call no "
+            f"tool, never repeat or save the number, and do not claim it is done."
+        )
     return (
         f"[CONFIRMATION_PENDING] I have put a confirmation on screen for: {title}. "
         f"Say ONE short sentence in the user's own language telling them you need "
@@ -180,6 +198,26 @@ def resolve(accepted: bool) -> None:
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()
+
+
+def hear(text: str) -> str:
+    """A whole sentence from the user while something waits. 'ok: ...', 'again: ...',
+    'cancel: ...', or '' when it is not about the PIN."""
+    global _wrong, _rest_until
+    title = pending_title()
+    if not title or not pin.configured() or time.monotonic() < _rest_until or len(pin.digits(text)) < 3:
+        return ""
+    if pin.matches(text):
+        resolve(True)
+        return f"ok: PIN certo. Em andamento: {title}."
+    with _lock:
+        _wrong += 1
+        left = PIN_TRIES - _wrong
+    if left > 0:
+        return f"again: PIN errado, resta{'' if left == 1 else 'm'} {left} tentativa{'' if left == 1 else 's'}."
+    _rest_until = time.monotonic() + PIN_REST
+    resolve(False)
+    return "cancel: PIN errado três vezes. Cancelado, e por cinco minutos só vale o clique na tela do PC."
 
 
 def pending_title() -> str:

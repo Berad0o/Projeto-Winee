@@ -14,6 +14,7 @@ public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
         Alive.schedule(c, 60_000);
+        Reminders.arm(c);
         if (android.provider.Settings.canDrawOverlays(c)) { Alive.open(c); return; }
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("ligar", "Celular reiniciado",

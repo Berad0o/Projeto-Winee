@@ -2,6 +2,10 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.6 e celular 0.1.7 (27/12/2026)
+- Lembretes, alarmes e timers no celular, com repetição. Tocam na hora sem o PC e sem internet; o que é pedido ao PC também fica no celular.
+- PIN falado para desligar ou reiniciar o PC, mexer no Wi-Fi e fechar vários programas. Quem confere é o programa, não o modelo de voz; só um resumo embaralhado (PBKDF2) é guardado, e três erros cancelam o pedido.
+
 ## Celular 0.1.6 (27/12/2026)
 - A tela de descanso também acorda quando a resposta do PC sai pelo celular.
 - O painel e o descanso dizem quando o microfone do próprio celular está desligado.

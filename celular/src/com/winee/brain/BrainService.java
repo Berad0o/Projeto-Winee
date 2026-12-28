@@ -81,6 +81,12 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     private volatile boolean told;                       // the PC was asked to stay quiet
     private volatile long quietUntil;                    // and until when, at least
     private volatile int toolsRunning;
+    private volatile long spokeAt, hereUntil;            // last sound of an answer; and until when it must be heard here
+    private volatile long pinUntil;                      // the PC waits for the spoken PIN
+    private final java.util.concurrent.atomic.AtomicInteger pinTurn = new java.util.concurrent.atomic.AtomicInteger();
+    private final StringBuilder pinSaid = new StringBuilder();
+    private volatile boolean pinHeard;                   // what is about to be logged may carry it
+    private volatile android.speech.tts.TextToSpeech tts;
     private int modelAt;                                 // the rung of the models list in use
     private long modelSince;
     private final StringBuilder heard = new StringBuilder(), said = new StringBuilder();
@@ -97,6 +103,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         Alive.beat = android.os.SystemClock.elapsedRealtime();
         Alive.afterCrash(this);
         Alive.schedule(this, 5 * 60_000);
+        Reminders.arm(this);
         store = Store.get(this);
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("winee", "Winee ligada",
@@ -147,6 +154,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         endSession();
         if (wake != null) wake.stop();
         if (stopWord != null) stopWord.close();
+        if (tts != null) tts.shutdown();
         if (link != null) link.stop();
         if (cpu != null && cpu.isHeld()) cpu.release();
         if (wifi != null && wifi.isHeld()) wifi.release();
@@ -273,6 +281,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         try {
             switch (name) {
                 case "estado": return hears() ? "on" : "off";
+                case "lembrete": return tools.run(name, args);
                 case "volume": return "status=done " + tools.run("volume_celular", new JSONObject().put("percent", value));
                 case "parar": stopTalking(); return "status=done";
                 case "microfone_ligar":
@@ -312,6 +321,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     private boolean speaksOn(String where) {
         String v = store.prefs.getString("route_voice", "auto");
+        if (where.equals("cerebro") && System.currentTimeMillis() < hereUntil) return true;
         if (link.peer("pc") == null || v.equals("auto")) return where.equals("cerebro");
         return v.equals("todos") || v.equals(where);
     }
@@ -441,12 +451,86 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     // ── the conversation ────────────────────────────────────────────────────
 
+    /** A reminder came due: a ring, then her voice; the phone's own voice when there is no internet. */
+    void remind(String say) {
+        acted();
+        work.execute(() -> {
+            synchronized (this) {                          // one at a time
+                android.media.AudioManager m = getSystemService(android.media.AudioManager.class);
+                int music = android.media.AudioManager.STREAM_MUSIC, was = m.getStreamVolume(music);
+                int least = Math.round(m.getStreamMaxVolume(music) * 0.4f);
+                try {
+                    for (int i = 0; i < 300 && (generating || System.currentTimeMillis() < playEnd); i++) Thread.sleep(200);
+                    if (was < least) m.setStreamVolume(music, least, 0);
+                    for (int i = 0; i < 3; i++) { chime(true); Thread.sleep(450); }
+                    long asked = System.currentTimeMillis();
+                    hereUntil = asked + 45_000;
+                    type("(Aviso do aplicativo, na hora marcada pelo usuário. Diga em voz alta exatamente isto, sem "
+                            + "acrescentar nada e sem usar ferramentas: " + say + ")");
+                    for (int i = 0; i < 40 && spokeAt < asked; i++) Thread.sleep(200);
+                    if (spokeAt < asked) { endSession(); offline(say); }
+                    for (int i = 0; i < 150 && (generating || System.currentTimeMillis() < playEnd); i++) Thread.sleep(200);
+                } catch (InterruptedException ignored) {
+                } finally {
+                    hereUntil = 0;
+                    if (was < least) m.setStreamVolume(music, was, 0);
+                }
+            }
+        });
+    }
+
+    private void offline(String say) throws InterruptedException {
+        java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+        if (tts == null) tts = new android.speech.tts.TextToSpeech(this, status -> ready.countDown());
+        else ready.countDown();
+        ready.await(6, java.util.concurrent.TimeUnit.SECONDS);
+        tts.setLanguage(new java.util.Locale("pt", "BR"));
+        playEnd = System.currentTimeMillis() + 1500 + say.length() * 90L;      // so she does not take it for the user
+        int r = tts.speak(say, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "lembrete");
+        Log.add(r == android.speech.tts.TextToSpeech.SUCCESS ? "Sem internet: avisei com a voz do celular."
+                : "Sem internet e sem voz: o aviso ficou na tela.");
+    }
+
+    private static final java.util.regex.Pattern NUMBER = java.util.regex.Pattern.compile("\\d|\\b(zero|uma?|dois|duas|tres"
+            + "|quatro|cinco|seis|meia|sete|oito|nove|dez|onze|doze|treze|[cq]uatorze|quinze|deze\\w+|vinte|\\w+enta|trinta"
+            + "|cem|cento|\\w+entos|mil)\\b");
+
+    /** While the PC waits for the PIN, each whole sentence goes to it: the PC judges it, not the model. */
+    private void pinHear(String t) {
+        synchronized (pinSaid) { pinSaid.append(t); }
+        int turn = pinTurn.incrementAndGet();
+        work.execute(() -> {
+            try {
+                Thread.sleep(1200);
+                if (turn != pinTurn.get()) return;
+                String said;
+                synchronized (pinSaid) { said = pinSaid.toString(); pinSaid.setLength(0); }
+                if (!NUMBER.matcher(Store.fold(said)).find()) return;
+                String r = "";
+                // The network may be gone just now: it comes back in seconds, and an unanswered PIN looks like a wrong one.
+                for (int i = 0; i < 60 && !r.matches("(?s)(ok|again|cancel|none).*"); i++) {
+                    Link.Peer pc = link.peer("pc");
+                    if (pc == null) { Thread.sleep(250); continue; }
+                    try { r = pc.call("pin", new JSONObject().put("text", said)); } catch (Exception e) { r = ""; Thread.sleep(250); }
+                }
+                if (r.isEmpty() || r.startsWith("status=")) r = "cancel: não consegui falar com o PC; nada foi feito.";
+                if (!r.startsWith("ok") && !r.startsWith("again") && !r.startsWith("cancel")) return;
+                if (!r.startsWith("again")) pinUntil = 0;
+                Log.add("PIN: " + (r.startsWith("ok") ? "certo." : r.contains("errado") ? "errado." : "sem resposta do PC."));
+                for (int i = 0; i < 15 && System.currentTimeMillis() < playEnd; i++) Thread.sleep(200);
+                type("(Aviso do aplicativo, que conferiu o PIN: " + r + " Diga isso em uma frase curta, sem citar número.)");
+            } catch (InterruptedException ignored) {
+            } catch (Exception e) { Log.add("PIN: " + e.getMessage()); }
+        });
+    }
+
     void type(String text) { work.execute(() -> startSession(-1, text)); }
 
     /** The button, or "para". She falls silent and goes on listening. */
     void stopTalking() {
         dropping = generating;
         silence();
+        if (tts != null) tts.stop();
         playEnd = System.currentTimeMillis();
         toPc("audio_stop", null);
         if (forPc) toPc("stop", null);
@@ -518,7 +602,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     private void flushLog() {
         synchronized (heard) {
-            if (heard.length() > 0) Log.add("Você: " + heard.toString().trim());
+            boolean pin = pinHeard && NUMBER.matcher(Store.fold(heard.toString())).find();
+            pinHeard = false;
+            if (heard.length() > 0) Log.add("Você: " + (pin ? "••••" : heard.toString().trim()));
             if (said.length() > 0) Log.add("Winee: " + said.toString().trim());
             heard.setLength(0);
             said.setLength(0);
@@ -552,6 +638,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             if (!mine()) return;
             generating = true;
             if (dropping) return;
+            spokeAt = System.currentTimeMillis();
             forPc = false;
             long now = System.currentTimeMillis();
             playEnd = Math.max(now + 150, playEnd) + pcm.length / 48;
@@ -565,6 +652,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         @Override public void onHeard(String t) {
             lastActivity = Math.max(lastActivity, System.currentTimeMillis());
             synchronized (heard) { heard.append(t); }
+            if (System.currentTimeMillis() < pinUntil) { pinHeard = true; pinHear(t); }
         }
 
         @Override public void onSaid(String t) { synchronized (heard) { said.append(t); } }
@@ -595,6 +683,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                     if (off && !early) muteNext = true;
                     String r = early ? "status=ignored o usuário acabou de LIGAR o microfone; ele continua ligado. Não comente isso."
                             : off ? "status=done o microfone desliga assim que você terminar de falar" : tools.run(name, args);
+                    if (r.contains("[CONFIRMATION_PENDING]")) pinUntil = System.currentTimeMillis() + 90_000;
                     if (r.contains("failed")) android.util.Log.i("Winee", name + ": " + r);
                     live.toolResult(id, name, r);
                 } finally {

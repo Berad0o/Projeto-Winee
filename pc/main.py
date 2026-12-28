@@ -62,7 +62,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
-from core import exit_phrase, inputlock, outcome
+from core import exit_phrase, inputlock, outcome, pin
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -897,6 +897,7 @@ class JarvisLive:
         said, self._exit_said, self._exit_timer = " ".join(self._exit_said), [], None
         if self._closing:
             return
+        self._pin_hear(said)
         verdict = self._exit.heard(said)
         if verdict == "ask":
             self.ui.write_log("SYS: Encerrar a Winee? Responda “sim” ou “não”.")
@@ -907,6 +908,23 @@ class JarvisLive:
             self._closing = True
             self.ui.write_log("SYS: Encerrando...")
             self._keep_task(asyncio.create_task(self._exit_now()))
+
+    def _pin_hear(self, said: str) -> None:
+        """A PIN for what core/confirm holds. Judged here; the model is only told the outcome."""
+        verdict = confirm_gate.hear(said)
+        if verdict:
+            self.ui.write_log("SYS: " + verdict.split(": ", 1)[1])
+            self._keep_task(asyncio.create_task(self._pin_tell(verdict)))
+
+    async def _pin_tell(self, verdict: str) -> None:
+        try:
+            await self.session.send_client_content(
+                turns={"role": "user", "parts": [{"text":
+                    f"(Aviso do aplicativo, que conferiu o PIN: {verdict} Diga isso em uma frase curta, "
+                    "em português, sem citar número.)"}]},
+                turn_complete=True)
+        except Exception as e:
+            print(f"[PIN] result not sent: {e!r}")
 
     async def _exit_ask(self) -> None:
         """The model asks by itself; when it did not, it is told to."""
@@ -2256,7 +2274,7 @@ class JarvisLive:
                                 self._visemes.reset()
                                 continue
 
-                            full_in = " ".join(in_buf).strip()
+                            full_in = pin.mask(" ".join(in_buf).strip())
                             if full_in:
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")

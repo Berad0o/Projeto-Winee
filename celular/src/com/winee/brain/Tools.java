@@ -52,6 +52,15 @@ final class Tools {
                 + "ou pedir para você se mutar ou parar de ouvir. Nunca por conta própria."));
         out.put(fn("volume_celular", "Muda o volume desta caixa de som, o celular onde você está.",
                 "percent", "0 a 100"));
+        out.put(fn("lembrete", "Lembretes, alarmes e timers, que tocam neste celular mesmo com o PC desligado. 'Me lembra "
+                        + "de...', 'timer de 10 minutos', 'me acorda às 7', 'quais lembretes eu tenho', 'cancela o timer'. "
+                        + "Se faltar o horário, pergunte. Ao criar, confirme o horário que voltar no resultado.",
+                "action", "criar | listar | apagar",
+                "text", "o que lembrar, curto, em português; num timer pode ficar vazio. Em apagar: palavras dele",
+                "in_seconds", "para timer ou 'daqui a...': quantos segundos",
+                "when", "para hora marcada: AAAA-MM-DD HH:MM, ou só HH:MM para a próxima vez",
+                "repeat", "vazio | diario | dias_uteis | semanal",
+                "id", "em apagar: o id, ou 'todos' se pedirem para apagar todos"));
         out.put(fn("ligar_computador", "Liga um computador desligado, pela rede. Só envia o sinal: diga que "
                 + "enviou, nunca que ligou.", "device", "qual, pelo identificador; vazio para o PC Berad0o"));
         for (String id : computers()) {
@@ -114,6 +123,7 @@ final class Tools {
                     link.host.setRoute(mic, voice);
                     return "ok: " + link.host.route(false);
                 }
+                case "lembrete": return Reminders.run(context, a);
                 case "volume_celular": {
                     AudioManager m = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
                     int max = m.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
@@ -133,6 +143,7 @@ final class Tools {
                             : "failed: o celular não está em uma rede Wi-Fi";
                 }
                 default:
+                    if (name.endsWith("_pin")) return "failed: ferramenta desconhecida";   // only what the user said is judged
                     for (String id : computers())
                         if (name.startsWith(id + "_")) {
                             Link.Peer p = reach(id);
@@ -215,6 +226,9 @@ final class Tools {
         }
         b.append("Os comandos chegam ao computador mesmo com o microfone dele ou o seu desligado. Para pesquisar na "
                 + "internet use pc_web_search; se falhar, diga que sem o PC não consegue pesquisar. "
+                + "Desligar ou reiniciar o PC pede confirmação: o usuário fala o PIN ou clica na tela do PC. Quando a "
+                + "ferramenta avisar, peça o PIN. Quem confere é o aplicativo, que manda o resultado: ao ouvir o número, "
+                + "diga só \"Conferindo.\", nunca repita nem guarde o número, e não diga que deu certo antes do aviso. "
                 + "Se o pedido não disser em qual aparelho, é no PC Berad0o. TV e ar-condicionado ainda não "
                 + "estão ligados a você: se pedirem, diga isso.\n");
         List<String> facts = store.facts("");
