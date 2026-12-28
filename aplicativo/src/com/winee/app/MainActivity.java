@@ -32,6 +32,8 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     private TextView status, who, log, passwordText;
     private Button mic, left, right, notes, receive;
     private LinearLayout password, root, side;
+    private Button passwordDone;
+    private AlertDialog welcome;
     private ModeButton night, fury, hours, gauge;
     private int from = -1, to = -1;
     private EditText passwordField;
@@ -40,7 +42,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     private Voice voice;
     private Updates updates;
     private Hub.Status link = Hub.Status.SEARCHING;
-    private String profile = "", naming = "", owner = "o administrador";
+    private String profile = "", naming = "", calling = "", owner = "o administrador";
     private boolean known, muted, asked, answered;                  // known: the brain said who is logged in
 
     @Override protected void onCreate(Bundle b) {
@@ -91,8 +93,9 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         passwordField = field("Senha (4 ou mais letras ou números)");
         passwordField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         typed.addView(passwordField, new LinearLayout.LayoutParams(0, dp(50), 2));
-        button(typed, "Criar", v -> {
-            if (hub != null) hub.send("password", "password", passwordField.getText().toString());
+        passwordDone = button(typed, "Criar", v -> {
+            if (hub != null) { if (calling.isEmpty()) hub.send("call", "call", passwordField.getText().toString());
+                else hub.send("password", "password", passwordField.getText().toString()); }
             passwordField.setText("");
         });
         password.setPadding(dp(4), dp(8), dp(4), 0);
@@ -132,6 +135,24 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
 
     @Override protected void onStart() {
         super.onStart();
+        // Who already used it before this question existed is not asked again.
+        if (prefs.getBoolean("accepted", false) || prefs.contains("central")) begin(); else welcome();
+    }
+
+    /** The very first time, before anything is asked of the phone or sent anywhere. */
+    private void welcome() {
+        if (welcome != null && welcome.isShowing()) return;
+        welcome = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Instalação da Winee")
+                .setMessage("A Winee é uma assistente de voz. Ela usa o microfone e só funciona no mesmo Wi-Fi da central, a Winee Cérebro.\n\n"
+                        + "Deseja prosseguir com a instalação?\n\nSe não quiser, o Android pede a sua confirmação e remove o aplicativo. O arquivo "
+                        + "Winee-Celular.apk continua onde foi recebido, e você pode apagá-lo.")
+                .setCancelable(false).setPositiveButton("Sim", (d, w) -> {
+                    prefs.edit().putBoolean("accepted", true).apply();
+                    begin();
+                }).setNegativeButton("Não", (d, w) -> { uninstall(); finish(); }).show();
+    }
+
+    private void begin() {
         known = false;
         link = Hub.Status.SEARCHING;
         if (allowed()) voice();
@@ -144,6 +165,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
 
     @Override protected void onStop() {
         ui.removeCallbacksAndMessages(null);
+        if (welcome != null) welcome.dismiss();
         if (hub != null) hub.close();
         if (voice != null) voice.close();
         if (updates != null) updates.close();
@@ -252,7 +274,11 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
             switch (m.optString("t")) {
                 case "state":
                     profile = m.optString("profile");
+                    if (!naming.equals(m.optString("naming")) || !calling.equals(m.optString("calling"))) passwordField.setText("");
                     naming = m.optString("naming");
+                    calling = m.optString("calling");
+                    passwordField.setHint(calling.isEmpty() ? "Nome ou apelido" : "Senha (4 ou mais letras ou números)");
+                    passwordField.setInputType(InputType.TYPE_CLASS_TEXT | (calling.isEmpty() ? InputType.TYPE_TEXT_FLAG_CAP_WORDS : InputType.TYPE_TEXT_VARIATION_PASSWORD));
                     owner = m.optString("owner", owner);
                     from = m.optInt("from", -1);
                     to = m.optInt("to", -1);
@@ -305,17 +331,23 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         } else if (!known) address();
         else if (!naming.isEmpty()) hub.send("cancel");
         else if (profile.isEmpty()) {
-            EditText name = field("Nome do perfil");
+            EditText name = field("Nome do perfil"), call = field("Como a Winee deve chamar você");
+            name.setSingleLine();
+            call.setSingleLine();
+            LinearLayout both = new LinearLayout(this);
+            both.setOrientation(LinearLayout.VERTICAL);
+            both.addView(name);
+            both.addView(call);
             dialog("Criar perfil", "Suas memórias ficam guardadas na central, separadas das dos outros perfis. " + owner
-                    + ", o administrador, também pode ler. O que você fala é processado pelo Google Gemini.").setView(name)
-                    .setPositiveButton("Aceito, continuar", (d, w) -> { if (hub != null) hub.send("name", "name", name.getText().toString()); }).show();
+                    + ", o administrador, também pode ler. O que você fala é processado pelo Google Gemini. A senha vem em seguida.").setView(both)
+                    .setPositiveButton("Aceito, continuar", (d, w) -> { if (hub != null) hub.send("name", "name", name.getText().toString(), "call", call.getText().toString()); }).show();
         } else enter("Trocar de perfil");
     }
 
     private void right() {
         if (!known) { if (link != Hub.Status.CHANGED) address(); }
         else if (profile.isEmpty()) enter("Entrar no perfil");
-        else dialog("Sair do perfil " + profile + "?", "Para entrar de novo será preciso a senha.")
+        else dialog("Deseja mesmo sair?", "Você sai do perfil " + profile + ". Para entrar de novo, aqui ou em outro celular, será preciso a senha.")
                     .setPositiveButton("Sair", (d, w) -> { if (hub != null) hub.send("logout"); log.setText(""); }).show();
     }
 
@@ -363,10 +395,11 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         mic.setText(v == null ? "Permitir microfone" : muted ? "Ligar microfone" : "Desligar microfone");
         left.setText(link == Hub.Status.CHANGED ? "Resolver" : !ready ? "Endereço da central" : !naming.isEmpty() ? "Cancelar"
                 : profile.isEmpty() ? "Criar perfil" : "Trocar de perfil");
-        right.setText(profile.isEmpty() ? "Já tenho perfil" : "Sair do perfil");
+        right.setText(profile.isEmpty() ? "Já tenho perfil" : "Sair");
         right.setVisibility(ready && naming.isEmpty() ? View.VISIBLE : View.GONE);
         password.setVisibility(ready && !naming.isEmpty() ? View.VISIBLE : View.GONE);
-        passwordText.setText("Senha do perfil " + naming + ": fale ou digite aqui.");
+        passwordText.setText(calling.isEmpty() ? "Como a Winee deve chamar você? Fale ou digite aqui." : "Senha do perfil " + naming + ": fale ou digite aqui.");
+        passwordDone.setText(calling.isEmpty() ? "Continuar" : "Criar");
     }
 
     @Override public void line(String s) {

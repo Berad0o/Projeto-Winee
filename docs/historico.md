@@ -2,6 +2,11 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.4.1 e aplicativo 0.4.0 (28/12/2026)
+- Na primeira abertura, o aplicativo pergunta se a pessoa quer prosseguir. Com "Não", ele fecha e abre a remoção do Android; antes do "Sim", não pede permissão nem se conecta.
+- Ela pergunta se é para criar um perfil novo ou entrar em um que já existe. Ao criar: nome do perfil, como a pessoa quer ser chamada e senha.
+- Botão Sair, com confirmação. Para voltar, no mesmo celular ou em outro, é preciso a senha.
+
 ## PC 0.1.12, Cérebro 0.4.0 e aplicativo 0.3.0 (28/12/2026)
 - Winee para o notebook: o mesmo programa do PC, com identidade própria. Um script monta a pasta e outro instala ou atualiza, sem mexer nas configurações de lá.
 - Três aparelhos na mesma conta: por voz, em qualquer um, escolhe-se quem ouve e quem fala. Quando dois computadores ouvem a mesma frase, só um responde.

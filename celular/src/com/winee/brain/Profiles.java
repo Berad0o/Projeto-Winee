@@ -76,8 +76,8 @@ final class Profiles {
     private String find(String name) {
         String k = key(name);
         if (k.isEmpty()) return null;
-        if (k.equals(key(name(ADMIN)))) return ADMIN;
-        return !k.equals(ADMIN) && prefs.contains(k) ? k : null;
+        if (k.equals(ADMIN) || k.equals(key(name(ADMIN))) || k.equals(key(store.prefs.getString("user", "")))) return ADMIN;
+        return prefs.contains(k) ? k : null;
     }
 
     /** The name as it will be kept; IllegalArgumentException says why it cannot be. */
@@ -152,7 +152,7 @@ final class Profiles {
     synchronized void password(String id, String said) throws Exception {
         JSONObject p = get(id);
         if (p == null) throw new IllegalArgumentException("perfil desconhecido");
-        lock(p, plain(said, isAdmin(id) ? 6 : 4));
+        lock(p, plain(said, 4));
         save(id, p);
     }
 
@@ -307,6 +307,21 @@ final class Profiles {
             if (m.matches() && key(m.group(1)).equals(key(key))) return i;
         }
         return -1;
+    }
+
+    static final String CALL = "como chamar";
+
+    /** What this person wants to be called; without a choice, the profile's name. */
+    String call(String id) {
+        if (isAdmin(id)) return store.prefs.getString("user", "");
+        try { String s = fact(id, CALL); return s.isEmpty() ? name(id) : s; } catch (IOException e) { return name(id); }
+    }
+
+    /** As it will be said and kept. */
+    static String callName(String said) {
+        String s = line(said).replaceAll("[*:]", "").trim();
+        if (s.isEmpty() || s.length() > 40 || !s.matches(".*\\p{L}.*")) throw new IllegalArgumentException("diga um nome ou apelido de até 40 letras");
+        return s;
     }
 
     String fact(String id, String key) throws IOException {

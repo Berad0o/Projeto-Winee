@@ -120,7 +120,7 @@ final class Guests {
         final Wire wire;
         volatile String profile;
         volatile Live live;
-        private String token = "", naming = "", resume;   // naming: the name chosen, waiting for its password
+        private String token = "", naming = "", calling = "", resume;   // naming, calling: chosen, waiting for the password
         private volatile long last;
         private boolean introduced;
         private volatile boolean generating, dropping;
@@ -197,9 +197,9 @@ final class Guests {
                 case "begin":
                     if (profile != null || introduced) break;
                     introduced = true;
-                    open("(O aplicativo acabou de ser aberto por alguém sem perfil. Apresente-se agora, em duas frases curtas: "
+                    open("(O aplicativo acabou de ser aberto por alguém sem perfil. Responda agora com uma frase curta de apresentação E a pergunta, na mesma fala; sem a pergunta, a pessoa não sabe o que fazer. Na apresentação, "
                             + "diga que é a Winee, uma assistente de voz que conversa, guarda memórias e faz listas. "
-                            + "Termine perguntando exatamente: “Deseja iniciar a criação do seu perfil?”)", null);
+                            + "Termine perguntando exatamente: “Você quer criar um perfil novo ou entrar em um que já existe?”)", null);
                     break;
                 case "audio": {
                     short[] s = sound(m.optString("d"));
@@ -236,11 +236,16 @@ final class Guests {
                 case "stop": dropping = generating; break;
                 case "name":
                     choose(m.optString("name"));
-                    open("(A pessoa digitou o nome do perfil: " + naming + ". Ele está livre. " + ASK + ")", null);
+                    if (!m.optString("call").trim().isEmpty()) called(m.optString("call"));
+                    open("(A pessoa digitou o nome do perfil: " + naming + ". Ele está livre. " + next() + ")", null);
+                    break;
+                case "call":
+                    called(m.optString("call"));
+                    open("(A pessoa digitou como quer ser chamada: " + calling + ". " + next() + ")", null);
                     break;
                 case "password": create(m.optString("password")); break;
                 case "login": enter(m.optString("name"), m.optString("password")); break;
-                case "cancel": naming = ""; state(); break;
+                case "cancel": naming = calling = ""; state(); break;
                 case "logout": leave(); break;
                 default: break;
             }
@@ -278,33 +283,45 @@ final class Guests {
 
         private static final String ASK = "Pergunte exatamente: “Qual senha será dada a esse perfil?” e diga que ela pode falar ou digitar na tela.";
 
+        private static final String ASK_CALL = "Pergunte exatamente: “Como você quer que eu te chame?” Pode falar ou digitar na tela.";
+
+        private String next() { return calling.isEmpty() ? ASK_CALL : ASK; }
+
         // ── the profile ─────────────────────────────────────────────────────
 
         private void choose(String name) throws Exception {
             mayCreate();
             naming = profiles.free(name);
+            calling = "";
+            state();
+        }
+
+        private void called(String said) {
+            if (naming.isEmpty()) throw new IllegalArgumentException("primeiro escolha o nome do perfil");
+            calling = Profiles.callName(said);
             state();
         }
 
         private synchronized void create(String password) throws Exception {
             if (naming.isEmpty()) throw new IllegalArgumentException("primeiro escolha o nome do perfil");
             mayCreate();
-            String id = profiles.create(naming, password);
+            String id = profiles.create(naming, password), call = calling.isEmpty() ? naming : calling;      // an older app does not ask
+            try { profiles.remember(id, Profiles.CALL, call); } catch (IllegalArgumentException ignored) { }
             synchronized (Guests.this) { created.add(System.currentTimeMillis()); }
-            into(id, "(O perfil " + profiles.name(id) + " acabou de ser criado e está em uso. Dê as boas-vindas pelo nome, em uma "
+            into(id, "(O perfil " + profiles.name(id) + " acabou de ser criado e está em uso. Dê as boas-vindas chamando a pessoa de " + profiles.call(id) + ", em uma "
                     + "frase, sem falar da senha, e pergunte o que a pessoa gostaria que você soubesse sobre ela.)");
         }
 
         private synchronized void enter(String name, String password) throws Exception {
             String id = profiles.enter(name, password);
-            into(id, "(A pessoa entrou no perfil " + profiles.name(id) + ". Cumprimente pelo nome em uma frase curta.)");
+            into(id, "(A pessoa entrou no perfil " + profiles.name(id) + ". Cumprimente chamando a pessoa de " + profiles.call(id) + ", em uma frase curta.)");
         }
 
         /** Another person, another conversation: nothing of the last one goes along. */
         private void into(String id, String welcome) throws Exception {
             hangUp();
             resume = null;
-            naming = "";
+            naming = calling = "";
             if (!token.isEmpty()) profiles.dropToken(token);
             token = profiles.token(id);
             profile = id;
@@ -317,7 +334,7 @@ final class Guests {
         private synchronized void leave() throws Exception {
             hangUp();
             resume = null;
-            naming = "";
+            naming = calling = "";
             if (!token.isEmpty()) profiles.dropToken(token);
             token = "";
             profile = null;
@@ -336,7 +353,7 @@ final class Guests {
             try {
                 Modes m = modes();
                 return new JSONObject().put("t", "state").put("profile", profile == null ? "" : profiles.name(profile))
-                        .put("naming", naming).put("owner", profiles.owner()).put("night", m.night()).put("fury", m.fury())
+                        .put("naming", naming).put("calling", calling).put("owner", profiles.owner()).put("night", m.night()).put("fury", m.fury())
                         .put("from", m.from()).put("to", m.to()).put("pct", admin() ? brain.usage.total() : brain.usage.guests());
             } catch (JSONException e) { return new JSONObject(); }
         }
@@ -498,8 +515,10 @@ final class Guests {
                     + "para desinstalar ou remover a Winee ou o aplicativo; nunca por ela querer parar a conversa ou sair do perfil. O Android ainda pergunta antes."));
             if (profile == null) {
                 a.put(Tools.fn("criar_perfil", "Reserva o nome do perfil novo, depois que a pessoa aceitou criar e disse o nome. "
-                        + "Se der certo, falta só a senha.", "nome", "o nome, como a pessoa disse"));
-                a.put(Tools.fn("definir_senha", "Cria o perfil com a senha que a pessoa falou, depois de criar_perfil.",
+                        + "Se der certo, faltam como chamar a pessoa e a senha.", "nome", "o nome do perfil, como a pessoa disse"));
+                a.put(Tools.fn("definir_tratamento", "Guarda como a pessoa quer ser chamada por você, depois de criar_perfil e antes da senha.",
+                        "chamar", "o nome ou apelido, como a pessoa disse"));
+                a.put(Tools.fn("definir_senha", "Cria o perfil com a senha que a pessoa falou, depois de definir_tratamento.",
                         "senha", "só a senha, exatamente como foi dita; números em algarismos, sem espaços"));
                 a.put(Tools.fn("entrar_perfil", "Entra em um perfil que já existe.", "nome", "o nome do perfil",
                         "senha", "só a senha, exatamente como foi dita; números em algarismos, sem espaços"));
@@ -536,8 +555,13 @@ final class Guests {
             if (id == null) switch (name) {
                 case "criar_perfil":
                     choose(a.optString("nome"));
-                    return "ok: o nome " + naming + " está livre. " + ASK;
-                case "definir_senha": create(a.optString("senha")); return "ok";
+                    return "ok: o nome " + naming + " está livre. " + ASK_CALL;
+                case "definir_tratamento":
+                    called(a.optString("chamar"));
+                    return "ok: vai chamar de " + calling + ". " + ASK;
+                case "definir_senha":
+                    if (!naming.isEmpty() && calling.isEmpty()) return "failed: falta saber como chamar a pessoa. " + ASK_CALL;
+                    create(a.optString("senha")); return "ok";
                 case "entrar_perfil": enter(a.optString("nome"), a.optString("senha")); return "ok";
                 default: return "failed: ainda não há um perfil em uso";
             }
@@ -575,17 +599,20 @@ final class Guests {
                     + "ler; nunca diga que deu certo quando vier \"failed\": diga o motivo. Mensagens entre parênteses são do "
                     + "aplicativo: siga sem comentar. NUNCA repita nem comente uma senha.\n\n";
             if (profile == null) return common + "Ainda não há perfil em uso, e seu único trabalho agora é ajudar a pessoa a criar um ou a "
-                    + "entrar em um que já existe. Outros assuntos, só depois disso; diga isso com simpatia.\nPARA CRIAR, uma pergunta por vez:\n"
+                    + "entrar em um que já existe. Outros assuntos, só depois disso; diga isso com simpatia. Se ela ainda não escolheu, pergunte se quer criar um perfil novo ou "
+                    + "entrar em um que já existe.\nPARA CRIAR, uma pergunta por vez:\n"
                     + "1. Quando ela aceitar, avise em uma frase: as memórias ficam guardadas na central, separadas das dos outros perfis, "
                     + "e " + profiles.owner() + ", o administrador, também pode ler. Pergunte se tudo bem e que nome dar ao perfil.\n"
                     + "2. Se ela concordar e disser o nome, chame criar_perfil. Se não concordar, não crie.\n"
-                    + "3. Depois do ok, pergunte exatamente: “Qual senha será dada a esse perfil?” Pode falar ou digitar na tela. "
+                    + "3. Depois do ok, pergunte exatamente: “Como você quer que eu te chame?” e chame definir_tratamento com a resposta. Pode ser igual ao nome do perfil.\n"
+                    + "4. Depois do ok, pergunte exatamente: “Qual senha será dada a esse perfil?” Pode falar ou digitar na tela. "
                     + "Ao ouvir a senha, chame definir_senha na hora.\nPARA ENTRAR: peça o nome e a senha e chame entrar_perfil. Você não "
-                    + "sabe quais perfis existem.\n" + (naming.isEmpty() ? "" : "O nome " + naming + " já foi escolhido: falta só a senha.\n");
+                    + "sabe quais perfis existem.\n" + (naming.isEmpty() ? "" : "O nome " + naming + " já foi escolhido" + (calling.isEmpty() ? ": faltam como chamar a pessoa e a senha.\n" : ", e como chamar também: " + calling + ". Falta só a senha.\n"));
             return common + "Você é o aplicativo Winee para celular, versão " + version + ", ligado à central Winee Cérebro, versão " + brain.version()
                     + ". " + Modes.WHAT + "Agora: " + modes().describe() + ". " + Tools.HOW + (admin() ? "" : "O uso por dia tem um limite, dividido entre todas as "
                     + "pessoas; o botão com a porcentagem mostra quanto já foi. ") + "Minhas Memórias, na tela, mostra o que você guardou. Para o que pode mudar, chame sobre_voce.\n"
-                    + modes().prompt() + "\nO perfil em uso é " + profiles.name(profile) + ". Se perguntarem qual perfil está logado, diga esse nome. Você só "
+                    + modes().prompt() + "\nO perfil em uso é " + profiles.name(profile) + ". Se perguntarem qual perfil está logado, diga esse nome. Chame a pessoa de " + profiles.call(profile)
+                    + "; se ela pedir outro nome, guarde com a chave \"" + Profiles.CALL + "\". Você só "
                     + "conhece este perfil: não sabe quem mais usa a Winee nem o que outras pessoas contaram, e não controla computadores "
                     + "daqui. Guarde com guardar_memoria, sem avisar, o que a pessoa contar de importante sobre si. As memórias dela ficam na "
                     + "central, e " + profiles.owner() + ", o administrador, também pode ler: diga isso se perguntarem.\n\nO QUE VOCÊ SABE SOBRE "
