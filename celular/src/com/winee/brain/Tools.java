@@ -281,8 +281,9 @@ final class Tools {
         }
         b.append("Os comandos chegam ao computador mesmo com o microfone dele ou o seu desligado. Para pesquisar na "
                 + "internet use pc_web_search; se falhar, diga que sem o PC não consegue pesquisar. "
-                + "Desligar ou reiniciar o PC pede confirmação: o usuário fala o PIN ou clica na tela do PC. Quando a "
-                + "ferramenta avisar, peça o PIN. Quem confere é o aplicativo, que manda o resultado: ao ouvir o número, "
+                + "Desligar ou reiniciar o PC pede confirmação: o usuário fala o PIN ou clica na tela do PC. A cada pedido, "
+                + "mesmo repetido na mesma conversa, chame a ferramenta de novo ANTES de falar em PIN: o pedido anterior "
+                + "já acabou, e sem ela o PIN não vale nada. Só quando ela avisar, peça o PIN. Quem confere é o aplicativo, que manda o resultado: ao ouvir o número, "
                 + "diga só \"Conferindo.\", nunca repita nem guarde o número, e não diga que deu certo antes do aviso. "
                 + "Se o pedido não disser em qual aparelho, é no PC Berad0o. TV e ar-condicionado ainda não "
                 + "estão ligados a você: se pedirem, diga isso.\n");

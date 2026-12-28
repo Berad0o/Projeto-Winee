@@ -86,6 +86,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     private volatile long pinUntil;                      // the PC waits for the spoken PIN
     private final java.util.concurrent.atomic.AtomicInteger pinTurn = new java.util.concurrent.atomic.AtomicInteger();
     private final StringBuilder pinSaid = new StringBuilder();
+    private volatile long pinAsked;                      // she spoke of the PIN: a number that follows is not logged
     private volatile boolean pinHeard;                   // what is about to be logged may carry it
     private volatile android.speech.tts.TextToSpeech tts;
     private int modelAt;                                 // the rung of the models list in use
@@ -534,17 +535,21 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                 if (!NUMBER.matcher(Store.fold(said)).find()) return;
                 String r = "";
                 // The network may be gone just now: it comes back in seconds, and an unanswered PIN looks like a wrong one.
-                for (int i = 0; i < 60 && !r.matches("(?s)(ok|again|cancel|none).*"); i++) {
+                for (int i = 0; i < 60 && !r.matches("(?s)(ok|again|cancel|none).*") && !r.contains("not available"); i++) {
                     Link.Peer pc = link.peer("pc");
                     if (pc == null) { Thread.sleep(250); continue; }
                     try { r = pc.call("pin", new JSONObject().put("text", said)); } catch (Exception e) { r = ""; Thread.sleep(250); }
                 }
+                // A program opened before the PIN existed: it goes on running the old one until it is opened again.
+                if (r.contains("not available")) r = "cancel: a Winee aberta no PC é de uma versão antiga, que não conhece o PIN. "
+                        + "Nada foi feito. Peça para ele fechar e abrir a Winee no PC; desta vez, só clicando na tela do PC.";
                 if (r.isEmpty() || r.startsWith("status=")) r = "cancel: não consegui falar com o PC; nada foi feito.";
                 if (!r.startsWith("ok") && !r.startsWith("again") && !r.startsWith("cancel")) return;
                 if (!r.startsWith("again")) pinUntil = 0;
-                Log.add("PIN: " + (r.startsWith("ok") ? "certo." : r.contains("errado") ? "errado." : "sem resposta do PC."));
+                Log.add("PIN: " + (r.startsWith("ok") ? "certo." : r.contains("errado") ? "errado." : r.contains("antiga") ? "a Winee do PC precisa ser fechada e aberta." : "sem resposta do PC."));
                 for (int i = 0; i < 15 && System.currentTimeMillis() < playEnd; i++) Thread.sleep(200);
-                type("(Aviso do aplicativo, que conferiu o PIN: " + r + " Diga isso em uma frase curta, sem citar número.)");
+                type("(Aviso do aplicativo, que conferiu o PIN: " + r + " Diga isso em uma frase curta, sem citar número."
+                        + (r.startsWith("cancel") ? " Esse pedido acabou: se ele pedir de novo, chame a ferramenta de novo.)" : ")"));
             } catch (InterruptedException ignored) {
             } catch (Exception e) { Log.add("PIN: " + e.getMessage()); }
         });
@@ -630,8 +635,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     private void flushLog() {
         synchronized (heard) {
-            boolean pin = pinHeard && NUMBER.matcher(Store.fold(heard.toString())).find();
+            boolean pin = (pinHeard || System.currentTimeMillis() < pinAsked) && NUMBER.matcher(Store.fold(heard.toString())).find();
             pinHeard = false;
+            if (Store.fold(said.toString()).matches("(?s).*\\b(pin|senha)\\b.*")) pinAsked = System.currentTimeMillis() + 90_000;
             if (heard.length() > 0) Log.add("Você: " + (pin ? "••••" : heard.toString().trim()));
             if (said.length() > 0) Log.add("Winee: " + said.toString().trim());
             heard.setLength(0);
