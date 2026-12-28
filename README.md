@@ -30,7 +30,7 @@ O celular continua funcionando com o computador desligado.
 | **Listas por voz** | "Anota leite na lista de compras" vai para uma página do Obsidian |
 | **Modo Noturno e Modo Fúria** | No primeiro, só responde se chamada pelo nome. O segundo é brincadeira: ela responde furiosa |
 | **PIN falado** | Pedido antes de desligar o PC e de outras ações perigosas. Quem confere é o programa, não o modelo de voz |
-| **Memória no Obsidian** | Lê as notas e escreve em uma única página. PC e celular se sincronizam |
+| **Memória no Obsidian** | Responde usando as notas sem ninguém pedir, e anota em páginas próprias. PC e celular se sincronizam |
 | **Sempre ligada** | Reabre sozinha depois de travar ou de o celular reiniciar, com tela de descanso |
 
 <p>

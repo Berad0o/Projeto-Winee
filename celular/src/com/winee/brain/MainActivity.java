@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
         button(row, "Parar", v -> { if (brain() != null) brain().stopTalking(); });
         row = row(root);
         button(row, "Parear aparelho", v -> showCode());
-        button(row, "Meu Cérebro", v -> showPages());
+        button(row, "Minhas Memórias", v -> showPages());
 
         scroll = new ScrollView(this);
         log = label("", 13, DIM);
@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
             String p = pages.get(i);
             names[i] = p.substring(p.lastIndexOf('/') + 1, p.length() - 3);
         }
-        AlertDialog.Builder d = dialog().setTitle("Meu Cérebro").setNegativeButton("Fechar", null)
+        AlertDialog.Builder d = dialog().setTitle("Minhas Memórias").setNegativeButton("Fechar", null)
                 .setPositiveButton("Nova página", (x, w) -> newPage());
         if (names.length == 0) d.setMessage("As páginas chegam quando o PC se conectar.");
         else d.setItems(names, (x, i) -> edit(pages.get(i)));

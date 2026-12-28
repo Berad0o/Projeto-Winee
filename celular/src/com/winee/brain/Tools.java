@@ -31,7 +31,8 @@ final class Tools {
         out.put(fn("forget_memory", "Esquece um fato guardado, quando o usuário pedir.", "key", "a chave do fato"));
         out.put(fn("recall_memory", "Procura nos fatos guardados. Use antes de dizer que não sabe algo pessoal.",
                 "query", "palavras; vazio para ver tudo"));
-        out.put(fn("meu_cerebro", "Lê as notas do Obsidian do usuário, o Meu Cérebro.",
+        out.put(fn("minhas_memorias", "Procura nas notas do Obsidian do usuário, as Minhas Memórias (antes, Meu Cérebro). O que "
+                        + "está em MINHAS MEMÓRIAS você já sabe; use sozinha para o que não estiver lá, antes de dizer que não sabe.",
                 "action", "index (lista as páginas) | search (procura palavras) | read (lê uma página)",
                 "query", "as palavras ou o nome da página"));
         out.put(fn("atualizar_projeto_winee", "Escreve na página Projeto Winee do Obsidian, quando o usuário "
@@ -123,7 +124,7 @@ final class Tools {
                     List<String> f = store.facts(a.optString("query"));
                     return f.isEmpty() ? "nada guardado sobre isso" : String.join("\n", f);
                 }
-                case "meu_cerebro": return vault(a.optString("action", "index"), a.optString("query"));
+                case "minhas_memorias": return vault(a.optString("action", "index"), a.optString("query"));
                 case "atualizar_projeto_winee":
                     store.editProject(a.optString("action"), a.optString("text"), a.optString("old"));
                     return "ok, página atualizada" + (link.peer("pc") != null ? "" : "; o PC recebe quando ligar");
@@ -295,6 +296,7 @@ final class Tools {
                 b.append(Store.redact(f)).append('\n');
             }
         }
+        b.append(store.digest(8000, 1500));
         BrainService s = (BrainService) link.host;
         if (s != null && s.night()) b.append("\nMODO NOTURNO LIGADO: ele pode estar dormindo. Só fale se for um pedido claro a "
                 + "você; barulho, televisão, ronco ou conversa, fique em silêncio. Responda baixo e no mínimo de palavras, "

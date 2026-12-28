@@ -114,7 +114,8 @@ def _activation_greeting(now: datetime | None = None) -> str:
     cfg  = load_api_keys()
     name = str(cfg.get("assistant_name") or "Winee").strip()
     user = str(cfg.get("user_name") or "").strip()
-    return f"{name} ativada com sucesso. {part}{', ' + user if user else ''}."
+    from core.a32_link import SPOKEN_NAME      # which one is starting: the phone may be the one saying it
+    return f"{name} do {SPOKEN_NAME} iniciada. {part}{', ' + user if user else ''}."
 # The conversation's model. A NAME, not a decision: the ladder lives in
 # core/gemini.py and this is only whichever rung is currently in use, kept here
 # as a module attribute because plugins read it (chat_takeover asks main for it
@@ -1678,6 +1679,8 @@ class JarvisLive:
         parts = [time_ctx, identity_ctx]
         if mem_str:
             parts.append(mem_str)
+        from core import vault
+        parts.append(vault.digest())
         parts.append(sys_prompt)
         # Last, so nothing above it (English prompt, memory) outweighs it.
         parts.append(

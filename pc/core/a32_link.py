@@ -43,6 +43,7 @@ from pathlib import Path
 
 PORT = 47631
 NAME = "PC Berad0o"
+SPOKEN_NAME = "PC Berado"             # as it is said out loud: the zero would be read as a number
 current: "A32Link | None" = None      # the running link, for actions/onde_ouvir.py
 _BASE = Path(__file__).resolve().parent.parent / "memory" / "sync_a32.json"
 _CATEGORIES = ("identity", "preferences", "projects", "relationships", "wishes", "notes")
@@ -633,7 +634,7 @@ class A32Link:
         from core import vault
         base = vault.root()
         if base is None:
-            raise FileNotFoundError("a pasta do Meu Cérebro não foi encontrada")
+            raise FileNotFoundError("a pasta Minhas Memórias não foi encontrada")
         out = {}
         for p in vault.pages():
             rel = p.relative_to(base).as_posix()
@@ -701,5 +702,5 @@ class A32Link:
                                         "texts": {p: files[p] for p in MERGED_BY_PARTS if p in files}},
                                        ensure_ascii=False), "\n")
         if to_here or to_there or gone or _flat(shared) != _flat(here):
-            self._log("SYS: Memórias e Meu Cérebro sincronizados com o celular.")
+            self._log("SYS: Minhas Memórias sincronizadas com o celular.")
         return True

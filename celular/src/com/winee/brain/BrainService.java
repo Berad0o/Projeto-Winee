@@ -124,7 +124,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         wifi.acquire();
         link = new Link(store);
         link.host = this;
-        link.onPeers = () -> { told = false; if (live == null && state != State.STARTING) set(rest()); changed(); };
+        link.onPeers = () -> { watchPeers(); told = false; if (live == null && state != State.STARTING) set(rest()); changed(); };
         link.start();
         store.onChange = () -> {
             try { link.tellAll(new JSONObject().put("t", "changed")); } catch (Exception ignored) { }
@@ -139,6 +139,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                 stopWord = new StopWord(pt, echo, this::lower, () -> { Log.add("Interrompida por voz."); stopTalking(); });
                 new Thread(this::listen, "Mic").start();
                 set(rest());
+                if (android.os.SystemClock.elapsedRealtime() < 5 * 60_000) announce("Cérebro iniciado.");   // the phone itself was turned on
             } catch (Exception e) {
                 Log.add("Não consegui começar: " + e.getMessage());
             }
@@ -250,6 +251,45 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             if (fury && !night()) type(on ? "(O usuário apertou o botão do modo fúria. Reaja com uma única frase curta, furiosa.)"
                     : "(O usuário desligou o modo fúria pelo botão. Diga uma única frase curta, já calma.)");
         });
+    }
+
+    private final java.util.Map<String, String> there = new java.util.HashMap<>();
+
+    /** Says by name which computer left. A short loss of the network is nobody's concern. */
+    private void watchPeers() {
+        java.util.Map<String, String> now = new java.util.HashMap<>(), gone;
+        for (Link.Peer p : link.connected()) if (p.id != null) now.put(p.id, p.name);
+        synchronized (there) {
+            gone = new java.util.HashMap<>(there);
+            there.clear();
+            there.putAll(now);
+        }
+        gone.keySet().removeAll(now.keySet());
+        for (java.util.Map.Entry<String, String> g : gone.entrySet()) work.execute(() -> {
+            // Only time with this phone on the Wi-Fi counts: without it, the one that left is the phone.
+            for (int alone = 0; alone < 30; ) {
+                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+                if (!running || link.peer(g.getKey()) != null) return;
+                alone = onWifi() ? alone + 1 : 0;
+            }
+            announce(g.getValue() + " desconectado.");
+        });
+    }
+
+    private boolean onWifi() {
+        android.net.ConnectivityManager m = getSystemService(android.net.ConnectivityManager.class);
+        android.net.NetworkCapabilities c = m.getNetworkCapabilities(m.getActiveNetwork());
+        return c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+    }
+
+    /** What starts or leaves, by its name. Never at night. "Berad0o" is said as it reads. */
+    private void announce(String what) {
+        if (!running || night()) return;
+        try {
+            for (int i = 0; i < 150 && (generating || toolsRunning > 0 || System.currentTimeMillis() < playEnd); i++) Thread.sleep(200);
+        } catch (InterruptedException e) { return; }
+        type("(Aviso do aplicativo. Diga em voz alta só isto, sem acrescentar nada e sem usar ferramentas: "
+                + what.replace("0o", "o") + ")");
     }
 
     static String place(String where) {

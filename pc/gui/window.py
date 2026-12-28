@@ -2675,16 +2675,8 @@ class MainWindow(QMainWindow):
         """Returns True if auto-start is currently registered on this OS."""
         try:
             if _OS == "Windows":
-                import winreg
-                key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ)
-                try:
-                    winreg.QueryValueEx(key, "JARVIS_AI")
-                    return True
-                except FileNotFoundError:
-                    return False
-                finally:
-                    winreg.CloseKey(key)
+                from core import autostart
+                return autostart.enabled()
             elif _OS == "Darwin":
                 return (Path.home() / "Library" / "LaunchAgents"
                         / "com.jarvis.assistant.plist").exists()
@@ -2698,17 +2690,8 @@ class MainWindow(QMainWindow):
         try:
             script = str(Path(__file__).resolve().parent.parent / "main.py")
             if _OS == "Windows":
-                import winreg
-                reg = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_ALL_ACCESS)
-                if currently_on:
-                    winreg.DeleteValue(reg, "JARVIS_AI")
-                else:
-                    pythonw = Path(sys.executable).parent / "pythonw.exe"
-                    exe = str(pythonw if pythonw.exists() else sys.executable)
-                    winreg.SetValueEx(reg, "JARVIS_AI", 0, winreg.REG_SZ,
-                                      f'"{exe}" "{script}"')
-                winreg.CloseKey(reg)
+                from core import autostart
+                autostart.set_enabled(not currently_on)
             elif _OS == "Darwin":
                 plist_dir = Path.home() / "Library" / "LaunchAgents"
                 plist_dir.mkdir(parents=True, exist_ok=True)

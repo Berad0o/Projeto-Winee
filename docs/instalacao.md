@@ -29,7 +29,7 @@ E abra o programa:
 python main.py
 ```
 
-As notas são procuradas em uma pasta do Obsidian chamada `Meu Cérebro`, ao lado da pasta do programa. Sem ela, o resto funciona normalmente.
+As notas são procuradas em uma pasta do Obsidian chamada `Minhas Memórias`, ao lado da pasta do programa. Sem ela, o resto funciona normalmente.
 
 ## Celular
 

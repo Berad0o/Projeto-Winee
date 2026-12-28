@@ -2,6 +2,11 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.9 e celular 0.1.10 (28/12/2026)
+- As notas do Obsidian, agora "Minhas Memórias", fazem parte do que ela sabe: responde com elas sem precisar abrir nada nem ouvir o pedido. O que não couber, ela procura.
+- Cada aparelho tem nome: o PC diz qual Winee iniciou, e o celular avisa qual aparelho desconectou.
+- "Winee" aparece nos aplicativos de inicialização do Windows, com nome e ícone próprios. A chave do Windows e o botão do programa são a mesma coisa.
+
 ## PC 0.1.8 e celular 0.1.9 (28/12/2026)
 - Com uma versão antiga ainda aberta no PC, o celular avisa que é preciso reabri-la, em vez de repetir o PIN.
 - Um pedido repetido na mesma conversa volta a valer, e o número falado nunca aparece no registro do celular.
@@ -58,7 +63,7 @@ PC e celular têm números de versão próprios.
 **Criados para a Winee**
 - Todo o conteúdo de `celular/`
 - `pc/core/a32_link.py`, `gpu_load.py`, `mic_voice.py`, `stop_word.py`, `vault.py`, `exit_phrase.py`
-- `pc/actions/celular.py`, `meu_cerebro.py`, `onde_ouvir.py`, `youtube_music.py`
+- `pc/actions/celular.py`, `minhas_memorias.py`, `onde_ouvir.py`, `youtube_music.py`
 
 **Principais arquivos modificados**
 - `pc/main.py`, `pc/ui.py`, `pc/gui/`, `pc/dashboard/`, `pc/core/prompt.txt`, `pc/locales/pt.json`
