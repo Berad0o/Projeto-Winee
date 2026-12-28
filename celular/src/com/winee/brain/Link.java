@@ -63,6 +63,8 @@ final class Link {
     interface Host {
         JSONObject route(boolean now);
         void setRoute(String mic, String voice);
+        /** This device's microphone is open for requests now. */
+        boolean hears();
         void playRemote(byte[] pcm24k);
         void stopRemote();
         /** A command from a computer; returns what to tell it. */

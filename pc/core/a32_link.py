@@ -392,6 +392,17 @@ class A32Link:
         wire.send({"t": "set_route", "mic": mic, "voice": voice})
         return (self._routed.wait(4) and mic in ("", self.mic) and voice in ("", self.voice))
 
+    def where(self) -> dict:
+        """What is really on, on both sides, and where an answer is heard."""
+        here = "ligado" if self._tell("brain_hears") else "desligado"
+        if not self.connected:
+            return {"microfone_pc": here, "microfone_cerebro": "desconectado", "resposta": "so no PC"}
+        there = self.ask("estado", {}, timeout=5)
+        return {"microfone_pc": here,
+                "microfone_cerebro": {"on": "ligado", "off": "desligado"}.get(there.strip(), "nao respondeu"),
+                "resposta": {"pc": "so no PC", "cerebro": "so no Cerebro", "todos": "no PC e no Cerebro"}.get(
+                    self.voice, "no aparelho que ouviu o pedido (agora, o PC)")}
+
     def ask(self, name: str, args: dict, timeout: float = 15) -> str:
         """Run a command on the phone and wait for what it says."""
         from core import outcome
@@ -552,7 +563,8 @@ class A32Link:
                     "name": "microphone",
                     "description": "Turns the microphone of this computer's own assistant on or off.",
                     "parameters": {"type": "OBJECT", "properties": {
-                        "state": {"type": "STRING", "description": "on | off"}}, "required": ["state"]}}]
+                        "state": {"type": "STRING", "description": "on | off | status (only tells)"}},
+                        "required": ["state"]}}]
 
     def _run(self, wire: _Wire, m: dict) -> None:
         name, args = str(m.get("name")), dict(m.get("args") or {})
@@ -575,8 +587,10 @@ class A32Link:
             return json.dumps(get_system_status())
         if name == "microphone":
             state = str(args.get("state", "")).lower().strip()
+            if state == "status":
+                return outcome.done(name, microphone="on" if self._tell("brain_hears") else "off")
             if state not in ("on", "off"):
-                return outcome.failed(name, "state is on or off")
+                return outcome.failed(name, "state is on, off or status")
             if state == "on" and self.mic_elsewhere:
                 return outcome.done(name, state="on") if self.set_route("todos") else outcome.failed(
                     name, "the phone did not confirm")

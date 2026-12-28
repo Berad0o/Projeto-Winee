@@ -1280,6 +1280,8 @@ class MainWindow(QMainWindow):
             self._g_gpu.set_value(gpu, f"{gpu:.0f}%")
         else:
             self._g_gpu.set_value(0, "N/A")
+        hot = snap["gpu_tmp"]
+        self._g_gpu_tmp.set_value(max(0, hot), f"{hot:.0f}°C" if hot > 0 else "N/A")
 
         tmp = snap["tmp"]
         self._row_temp.set_value(f"{tmp:.0f} °C" if tmp >= 0 else "N/A")
@@ -1452,7 +1454,9 @@ class MainWindow(QMainWindow):
         self._g_gpu = RingGauge("GPU")
         grid.addWidget(self._g_cpu, 0, 0)
         grid.addWidget(self._g_mem, 0, 1)
-        grid.addWidget(self._g_gpu, 1, 0, 1, 2)
+        self._g_gpu_tmp = RingGauge("TEMP. GPU")
+        grid.addWidget(self._g_gpu, 1, 0)
+        grid.addWidget(self._g_gpu_tmp, 1, 1)
         sysp.body.addWidget(grid_w)
         lay.addWidget(sysp)
 

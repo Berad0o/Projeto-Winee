@@ -89,6 +89,7 @@ class _SysMetrics:
         self.net  = 0.0   
         self.gpu  = -1.0  
         self.tmp  = -1.0  
+        self.gpu_tmp = -1.0
         self._lock = threading.Lock()
         self._last_net = psutil.net_io_counters()
         self._last_net_t = time.time()
@@ -137,9 +138,12 @@ class _SysMetrics:
         if self._slow_tick == 1:
             gpu = self._get_gpu()
             tmp = self._get_temp()
+            from core import gpu_load
+            gpu_tmp = gpu_load.temperature()
         else:
             gpu = self.gpu
             tmp = self.tmp
+            gpu_tmp = self.gpu_tmp
 
         with self._lock:
             self.cpu = cpu
@@ -147,6 +151,7 @@ class _SysMetrics:
             self.net = net
             self.gpu = gpu
             self.tmp = tmp
+            self.gpu_tmp = gpu_tmp
 
     def _get_gpu(self) -> float:
         # pynvml — subprocess-free; initialise once and reuse the handle.
@@ -235,6 +240,7 @@ class _SysMetrics:
                 "net": self.net,
                 "gpu": self.gpu,
                 "tmp": self.tmp,
+                "gpu_tmp": self.gpu_tmp,
             }
 
 

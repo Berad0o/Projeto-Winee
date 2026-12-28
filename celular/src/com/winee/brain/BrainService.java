@@ -38,6 +38,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     static volatile BrainService current;
     static volatile Runnable onState;
+    /** When she last answered or obeyed: the resting screen gives way (MainActivity). */
+    static volatile long active;
     static final String TOGGLE = "com.winee.brain.TOGGLE_MIC";
 
     private static final int BLOCK = 1600;               // 100 ms
@@ -156,9 +158,14 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     State state() { return state; }
 
+    boolean busy() { return state == State.SPEAKING || state == State.THINKING; }
+
+    private void acted() { active = System.currentTimeMillis(); changed(); }
+
     private void set(State s) {
         if (state == s) return;
         state = s;
+        if (busy()) active = System.currentTimeMillis();
         getSystemService(NotificationManager.class).notify(1, notification());
         changed();
     }
@@ -206,6 +213,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         }
         if (mics) Log.add("Microfone: " + place(mic) + ".");
         if (voices) Log.add("Resposta: " + place(voice) + ".");
+        active = System.currentTimeMillis();
         link.tellAll(route(mics));
         if (live == null) set(rest());
         changed();
@@ -228,6 +236,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     private State rest() {
         return elsewhere() ? State.ELSEWHERE : muted() ? State.MUTED : State.WAITING;
     }
+
+    /** This microphone is open for requests right now. */
+    @Override public boolean hears() { return !muted() && !elsewhere(); }
 
     /** The PC answers the sentence just heard. When it heard it and does not, it is told to stay quiet. */
     private boolean pcAnswers() {
@@ -256,8 +267,10 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     @Override public String command(String name, JSONObject args) {
         String value = args.optString("value");
+        if (!name.equals("estado")) acted();
         try {
             switch (name) {
+                case "estado": return hears() ? "on" : "off";
                 case "volume": return "status=done " + tools.run("volume_celular", new JSONObject().put("percent", value));
                 case "parar": stopTalking(); return "status=done";
                 case "microfone_ligar":
@@ -316,7 +329,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             synchronized (session) { resume = null; }
         }
         chime(!m);
+        active = System.currentTimeMillis();
         set(rest());
+        changed();
         getSystemService(NotificationManager.class).notify(1, notification());
     }
 

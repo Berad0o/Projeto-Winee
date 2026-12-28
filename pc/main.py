@@ -72,7 +72,7 @@ from actions.background_monitor import (
 )
 from actions.web_search        import _news as _fetch_news_sync
 from memory.config_manager     import (
-    get_brief_enabled, get_media_resolution, get_proactive_audio_enabled,
+    get_brief_enabled, get_media_resolution, get_proactive_audio_enabled, get_system_alerts_enabled,
     get_push_to_talk_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
     get_mic_voice_enabled, get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
 )
@@ -2611,6 +2611,8 @@ class JarvisLive:
         """Background task: voice alerts when metrics exceed thresholds."""
         while True:
             await asyncio.sleep(10)
+            if not get_system_alerts_enabled():        # only when asked (system_status)
+                continue
             alert = await asyncio.to_thread(self._sys_monitor.check)
             if not alert or not self.session or not self._awake:
                 continue
@@ -2777,6 +2779,11 @@ class JarvisLive:
     def brain_stop(self) -> None:
         """"Para" said to the phone while it was speaking for this side."""
         self.interrupt()
+
+    def brain_hears(self) -> bool:
+        """This computer's microphone is open for requests right now."""
+        return bool(not self.ui.muted and self._awake and not self._a32.mic_elsewhere
+                    and not (self._ptt_enabled and not self._ptt_held))
 
     def brain_mic(self, on: bool) -> None:
         """Asked for on the phone."""

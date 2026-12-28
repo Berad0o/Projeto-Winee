@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     private ScrollView scroll;
     private View content;
     private Rest rest;
-    private long touched;
+    private long touched, restedAt;
     private boolean asked;
     private final android.os.Handler clock = new android.os.Handler(android.os.Looper.getMainLooper());
 
@@ -151,11 +151,13 @@ public class MainActivity extends Activity {
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         long now = System.currentTimeMillis();
         if (rest.getVisibility() == View.VISIBLE) rest.move();
-        else if (now - touched >= REST_AFTER && hasWindowFocus()) rest();
+        else if (now - Math.max(touched, BrainService.active) >= REST_AFTER && hasWindowFocus()
+                && (brain() == null || !brain().busy())) rest();
         clock.postDelayed(this::tick, 60_000 - now % 60_000 + 50);
     }
 
     private void rest() {
+        restedAt = System.currentTimeMillis();
         content.setVisibility(View.INVISIBLE);             // nothing under it is drawn
         rest.setVisibility(View.VISIBLE);
         rest.move();
@@ -228,7 +230,13 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        if (rest.getVisibility() == View.VISIBLE) { rest.invalidate(); return; }
+        if (rest.getVisibility() == View.VISIBLE) {
+            // She answered or obeyed: the screen comes back. Never over the lock screen, where the notes would show.
+            if (BrainService.active <= restedAt
+                    || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) { rest.invalidate(); return; }
+            awake();
+            return;
+        }
         BrainService b = brain();
         BrainService.State s = b == null ? BrainService.State.STARTING : b.state();
         boolean muted = b != null && b.muted();

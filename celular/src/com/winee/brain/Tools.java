@@ -43,7 +43,9 @@ final class Tools {
                 "old", "replace e remove: palavras da linha que muda"));
         out.put(fn("onde_ouvir", "Escolhe qual microfone ouve e por onde sai a resposta: o PC, o Cérebro (este "
                         + "celular) ou os dois. Para pedidos como 'mude o microfone para o PC', 'ligue todos os "
-                        + "microfones', 'responda pelo Cérebro', 'responda onde eu falar'. Mude só o que foi pedido.",
+                        + "microfones', 'responda pelo Cérebro', 'responda onde eu falar'. Mude só o que foi pedido. "
+                        + "SEM NENHUM valor, não muda nada e diz quais microfones estão ligados agora e por onde sai a resposta: "
+                        + "chame assim sempre que perguntarem isso, nunca responda de memória.",
                 "mic", "quem ouve: pc | cerebro | todos",
                 "voice", "quem fala: pc | cerebro | todos | auto (onde foi ouvido)"));
         out.put(fn("desligar_microfone", "Desliga o seu microfone. Use quando o usuário disser só 'Winee Off', "
@@ -104,7 +106,8 @@ final class Tools {
                     return "ok, página atualizada" + (link.peer("pc") != null ? "" : "; o PC recebe quando ligar");
                 case "onde_ouvir": {
                     String mic = a.optString("mic"), voice = a.optString("voice");
-                    if (!mic.matches("|pc|cerebro|todos") || !voice.matches("|pc|cerebro|todos|auto") || (mic + voice).isEmpty())
+                    if ((mic + voice).isEmpty()) return where();
+                    if (!mic.matches("|pc|cerebro|todos") || !voice.matches("|pc|cerebro|todos|auto"))
                         return "failed: mic é pc, cerebro ou todos; voice é pc, cerebro, todos ou auto";
                     if (link.peer("pc") == null && (mic + voice).contains("pc"))
                         return "failed: o PC não está conectado; por enquanto só o Cérebro ouve e fala";
@@ -141,6 +144,19 @@ final class Tools {
         } catch (Exception e) {
             return "failed: " + e.getMessage();
         }
+    }
+
+    /** What is really on, asked of each side at this moment. */
+    private String where() throws Exception {
+        String voice = link.host.route(false).optString("voice");
+        Link.Peer pc = link.peer("pc");
+        String there = pc == null ? "desconectado" : pc.call("microphone", new JSONObject().put("state", "status"));
+        there = there.contains("microphone=on") ? "ligado" : there.contains("microphone=off") ? "desligado"
+                : pc == null ? there : "não respondeu";
+        String out = pc == null || voice.equals("cerebro") ? "só no Cérebro" : voice.equals("pc") ? "só no PC"
+                : voice.equals("todos") ? "no PC e no Cérebro" : "no aparelho que ouviu o pedido (agora, o Cérebro)";
+        return "ok: microfone do Cérebro (este celular): " + (link.host.hears() ? "ligado" : "desligado")
+                + "; microfone do PC Berad0o: " + there + "; a resposta sai " + out;
     }
 
     private String vault(String action, String query) throws Exception {
@@ -194,9 +210,8 @@ final class Tools {
             }
         if (!any) b.append("Nenhum computador pareado ainda. ");
         if (link.host != null) {
-            JSONObject r = link.host.route(false);
-            b.append("Este celular é o Cérebro. Quem ouve agora: ").append(r.optString("mic"))
-                    .append(". Quem fala: ").append(r.optString("voice")).append(". Mude com onde_ouvir. ");
+            b.append("Este celular é o Cérebro. Mude quem ouve e quem fala com onde_ouvir; sem valores, ela diz "
+                    + "quais microfones estão ligados e por onde sai a resposta. ");
         }
         b.append("Os comandos chegam ao computador mesmo com o microfone dele ou o seu desligado. Para pesquisar na "
                 + "internet use pc_web_search; se falhar, diga que sem o PC não consegue pesquisar. "

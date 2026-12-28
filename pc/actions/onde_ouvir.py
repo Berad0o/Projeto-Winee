@@ -16,7 +16,16 @@ def onde_ouvir(parameters: dict, player=None, **_ctx) -> str:
     params = parameters or {}
     mic = str(params.get("mic") or "").lower().strip()
     voice = str(params.get("voice") or "").lower().strip()
-    if not mic and not voice or mic not in ("", *_MIC) or voice not in ("", *_VOICE):
+    if not mic and not voice:
+        try:
+            from core import a32_link
+            link = a32_link.current
+            if link is None:
+                return outcome.failed(_NAME, "the link is not running yet")
+            return outcome.done(_NAME, **link.where())
+        except Exception as e:
+            return outcome.failed(_NAME, f"{type(e).__name__}: {e}"[:160])
+    if mic not in ("", *_MIC) or voice not in ("", *_VOICE):
         return outcome.failed(_NAME, "mic is pc, cerebro or todos; voice is pc, cerebro, todos or auto")
     try:
         from core import a32_link
@@ -38,7 +47,9 @@ TOOL = {
         "para o PC', 'mude o microfone para o Cérebro', 'ligue todos os microfones', 'ligue o microfone "
         "do Cérebro e do PC', 'responda pelo PC', 'responda pelo Cérebro', 'responda onde eu falar'. "
         "Not for turning the microphone off, and not for picking an audio device of this computer. "
-        "Set only what was asked."
+        "Set only what was asked. With NOTHING set it changes nothing and tells which microphones are on "
+        "right now and where the answers are heard: call it that way whenever the user asks, never answer "
+        "that from memory."
     ),
     "parameters": {
         "type": "OBJECT",

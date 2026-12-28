@@ -311,6 +311,12 @@ def save_turn_tuning(values: dict) -> None:
     _write_config(data)
 
 
+def get_system_alerts_enabled() -> bool:
+    """Spoken warnings about CPU, memory or GPU nobody asked for. Off: the user wants
+    them only when asking. `system_alerts` in config/api_keys.json turns them on."""
+    return bool(load_api_keys().get("system_alerts", False))
+
+
 def get_proactive_audio_enabled() -> bool:
     """Whether the model gets to decide an utterance was not aimed at it and
     stay quiet.

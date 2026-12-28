@@ -143,6 +143,9 @@ def get_system_status() -> dict:
     temp = _get_cpu_temp()
     gpu  = _get_gpu_usage()
 
+    from core import gpu_load
+    gpu_temp = gpu_load.temperature()
+
     boot_time   = psutil.boot_time()
     uptime_secs = time.time() - boot_time
     uptime_h    = int(uptime_secs // 3600)
@@ -155,6 +158,7 @@ def get_system_status() -> dict:
         "ram_total_gb":  round(ram.total  / 1024 ** 3, 1),
         "cpu_temp_c":    round(temp, 1) if temp > 0 else None,
         "gpu_percent":   round(gpu,  1) if gpu  >= 0 else None,
+        "gpu_temp_c":    round(gpu_temp, 1) if gpu_temp > 0 else None,
         "uptime":        f"{uptime_h}h {uptime_m}m",
         "process_count": len(psutil.pids()),
         "disks": [{"drive": d["name"], "used_percent": round(d["percent"], 1),

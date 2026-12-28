@@ -2,6 +2,12 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.5 e celular 0.1.5 (27/12/2026)
+- Temperatura da placa de vídeo no painel e nas respostas.
+- A Winee diz quais microfones estão ligados e por onde sai a resposta, consultando os dois aparelhos na hora.
+- A tela de descanso dá lugar à tela normal quando ela responde ou recebe um comando.
+- Avisos falados de CPU, memória e placa de vídeo desligados: ela só informa quando perguntam.
+
 ## PC 0.1.4 (27/12/2026)
 - Uso da placa de vídeo também em AMD e Intel, pelos contadores do Windows.
 - Com fone no PC, o que se diz ao celular enquanto ela fala pelo PC não é mais descartado.
