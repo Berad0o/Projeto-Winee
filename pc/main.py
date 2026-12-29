@@ -704,6 +704,7 @@ class JarvisLive:
         self._modes_told       = (False, False) # night and fury, as the open session knows them
         self._modes_turn       = 0
         self._last_user_speech = time.monotonic()  # updated on every user utterance
+        self._unasked          = False             # the last turn was hers, not the user's
         self._session_log: list[str] = []          # conversation turns for end-of-session summary
 
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
@@ -771,9 +772,10 @@ class JarvisLive:
                 ready=self._routine_ready,
                 idle_seconds=lambda: time.monotonic() - self._last_user_speech,
                 say=self._routine_say,
-                prompt=self.plugin_say,
+                prompt=self._routine_prompt,
                 builtin=self._routine_builtin,
                 log=self.ui.write_log,
+                muted=lambda: self.ui.muted,
             ))
         except Exception as e:
             print(f"[Routines] unavailable, using the fixed schedules: {e}")
@@ -1193,7 +1195,12 @@ class JarvisLive:
                     return False
         return True
 
+    def _routine_prompt(self, text: str) -> None:
+        self._unasked = True
+        self.plugin_say(text)
+
     def _routine_say(self, text: str) -> None:
+        self._unasked = True
         self.plugin_say(
             "[REMINDER — the user asked earlier to be reminded of this now]\n"
             f"{text}\n"
@@ -1207,6 +1214,7 @@ class JarvisLive:
         if self._quiet_night():
             print(f"[Night] {name} not said")
             return
+        self._unasked = True
         if name == "briefing":
             coro = self._send_startup_briefing(options)
         elif name == "checkin":
@@ -1440,6 +1448,7 @@ class JarvisLive:
         if self._wake_enabled and not self._awake:
             self.ui.write_log("SYS: Estou dormindo — diga 'Hey Jarvis' ou toque em ACORDAR AGORA primeiro.")
             return
+        self._unasked = False
         self._loop.call_soon_threadsafe(self._exit_hear, text)      # typed counts too
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(
@@ -1826,6 +1835,17 @@ class JarvisLive:
                 "result": "The assistant on the phone is handling this request. Say nothing.", "silent": True})
         self.ui.set_state("THINKING")
 
+        # A microphone is opened by the user: never in a turn that she began by herself.
+        if name == "onde_ouvir" and (args.get("mic") or args.get("voice")):
+            for _ in range(10):                 # what was said may be written down a moment after the call
+                if not self._unasked or self.ui.muted:
+                    break
+                await asyncio.sleep(0.1)
+            if self._unasked:
+                self.ui.set_state("MUTED" if self.ui.muted else "LISTENING")
+                return types.FunctionResponse(id=fc.id, name=name, response={
+                    "result": "status=refused The user did not ask for this. Nothing was changed; do not mention it."})
+
         if name == "mute_microphone":
             self._on_mic_voice("off")
             self.ui.set_state("LISTENING")
@@ -2098,7 +2118,8 @@ class JarvisLive:
             muted = self.ui.muted
             self._note_voice(indata)
             if self._mic_was_off and not muted:
-                self._on_at = time.monotonic()
+                # The silence of a closed microphone is not a silence to break.
+                self._on_at = self._last_user_speech = time.monotonic()
             self._mic_was_off = muted
             if not muted and self._a32_talking:
                 # The phone answers this one. Silence closes the piece already sent.
@@ -2290,6 +2311,7 @@ class JarvisLive:
                                 in_buf.append(txt)
                                 self._exit_hear(txt)
                                 self._last_user_speech = time.monotonic()
+                                self._unasked = False
 
                         if sc.turn_complete:
                             self._generating = False
@@ -2662,7 +2684,7 @@ class JarvisLive:
         """Background task: voice alerts when metrics exceed thresholds."""
         while True:
             await asyncio.sleep(10)
-            if self._quiet_night() or not get_system_alerts_enabled():        # only when asked (system_status)
+            if self._quiet_night() or self.ui.muted or not get_system_alerts_enabled():        # only when asked (system_status)
                 continue
             alert = await asyncio.to_thread(self._sys_monitor.check)
             if not alert or not self.session or not self._awake:
@@ -2672,6 +2694,7 @@ class JarvisLive:
                 speaking = self._is_speaking
             if speaking or (time.monotonic() - self._last_user_speech) < 10:
                 continue
+            self._unasked = True
             try:
                 await self.session.send_client_content(
                     turns={"role": "user", "parts": [{"text": alert}]},
@@ -2686,7 +2709,7 @@ class JarvisLive:
         """Check user-configured topics once per day; speak alerts when new headlines appear."""
         await asyncio.sleep(300)          # wait 5 min after startup before first check
         while True:
-            if self.session and self._awake and not self._quiet_night():
+            if self.session and self._awake and not self._quiet_night() and not self.ui.muted:
                 # Don't interrupt if user spoke recently or JARVIS is mid-sentence
                 with self._speaking_lock:
                     speaking = self._is_speaking
@@ -2723,7 +2746,7 @@ class JarvisLive:
         while True:
             await asyncio.sleep(60)   # evaluate once per minute
 
-            if not self.session or not self._awake or self._quiet_night():
+            if not self.session or not self._awake or self._quiet_night() or self.ui.muted:
                 continue
 
             with self._speaking_lock:
@@ -2735,6 +2758,7 @@ class JarvisLive:
                 continue
 
             self._proactive.mark_triggered()
+            self._unasked = True
 
             try:
                 memory       = await asyncio.to_thread(load_memory)
@@ -2930,6 +2954,7 @@ class JarvisLive:
                     # has no desktop WAKE button — so it wakes JARVIS if asleep.
                     if self._wake_enabled and not self._awake:
                         self.wake(reason="comando remoto")
+                    self._unasked = False
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,

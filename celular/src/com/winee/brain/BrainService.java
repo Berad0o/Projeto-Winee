@@ -318,10 +318,11 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     /** What starts or leaves, by its name. Never at night. "Berad0o" is said as it reads. */
     private void announce(String what) {
-        if (!running || night()) return;
+        if (!running || night() || !hears()) return;
         try {
             for (int i = 0; i < 150 && (generating || toolsRunning > 0 || System.currentTimeMillis() < playEnd); i++) Thread.sleep(200);
         } catch (InterruptedException e) { return; }
+        if (!hears()) return;                              // turned off meanwhile
         type("(Aviso do aplicativo. Diga em voz alta só isto, sem acrescentar nada e sem usar ferramentas: "
                 + what.replace("0o", "o") + ")");
     }
@@ -658,6 +659,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     @Override public void onCommand(boolean on) {
         if (elsewhere()) return;
+        android.util.Log.i("Winee", on ? "ouvi Winee On" : "ouvi Winee Off");
         work.execute(() -> {
             muteNext = false;
             boolean was = muted();
@@ -770,7 +772,17 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         if (state == State.THINKING || state == State.CONNECTING) endSession();
     }
 
+    /** The last turn came from the application, not from the user. */
+    private volatile boolean unasked;
+
+    /** A microphone is opened by the user: never in a turn nobody asked for. */
+    private boolean opensUnasked(String tool, JSONObject a) {
+        return unasked && (tool.equals("onde_ouvir") && !(a.optString("mic") + a.optString("voice")).isEmpty()
+                || tool.equals("pc_microphone") && a.optString("state").equals("on"));
+    }
+
     private void startSession(long from, String text) {
+        unasked = text != null && text.matches("(?s)\\((Aviso do aplicativo|Recado mandado).*");
         synchronized (session) {
             if (live != null) {
                 lastActivity = System.currentTimeMillis();
@@ -886,6 +898,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
         @Override public void onHeard(String t) {
             lastActivity = Math.max(lastActivity, System.currentTimeMillis());
+            unasked = false;
             synchronized (heard) { heard.append(t); }
             if (System.currentTimeMillis() < pinUntil) { pinHeard = true; pinHear(t); }
         }
@@ -923,7 +936,8 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                     boolean early = off && System.currentTimeMillis() - onAt < 6000;
                     if (off && !early) muteNext = true;
                     String r = early ? "status=ignored o usuário acabou de LIGAR o microfone; ele continua ligado. Não comente isso."
-                            : off ? "status=done o microfone desliga assim que você terminar de falar" : tools.run(name, args);
+                            : off ? "status=done o microfone desliga assim que você terminar de falar"
+                            : opensUnasked(name, args) ? "status=refused o usuário não pediu isso; nada mudou. Não comente." : tools.run(name, args);
                     if (r.contains("[CONFIRMATION_PENDING]")) pinUntil = System.currentTimeMillis() + 90_000;
                     if (r.contains("failed")) android.util.Log.i("Winee", name + ": " + r);
                     live.toolResult(id, name, r);

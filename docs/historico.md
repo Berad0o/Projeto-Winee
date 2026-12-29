@@ -2,6 +2,11 @@
 
 PC e celular têm números de versão próprios.
 
+## PC 0.1.13 e Cérebro 0.4.3 (28/12/2026)
+- Com o microfone desligado, ela não fala por conta própria: nada de puxar conversa, saudação, notícias, alertas do sistema ou aviso de computador desconectado. Lembretes marcados pelo usuário continuam.
+- Ela não liga nem troca o microfone em uma fala que o usuário não pediu.
+- Ao ligar o microfone, o tempo de silêncio recomeça do zero.
+
 ## Cérebro 0.4.2 (28/12/2026)
 - Até o perfil estar pronto, ela não atende outro assunto: diz que falta terminar o perfil e repete a pergunta pendente. Só responde a dúvidas sobre o próprio perfil e ao pedido de desinstalar.
 

@@ -319,10 +319,18 @@ class RoutineEngine:
         dt = self.local_dt(now)
         ready = bool(self._host("ready", default=False))
         idle = float(self._host("idle_seconds", default=0.0) or 0.0)
+        muted = bool(self._host("muted", default=False))
         for r in self.list():
             if not r["enabled"]:
                 continue
             t = r["trigger"]["type"]
+            # Microphone off: nothing she would start by herself. What the user set for a time goes on.
+            if muted and (r["kind"] == "builtin" or t == "idle"):
+                if t == "startup" and self._session_at is not None:
+                    self._startup_done.add(r["id"])
+                elif t == "time" and now >= float(r.get("next_ts") or 0):
+                    self._advance(r["id"], dt, note="microphone off" if r.get("next_ts") else "")
+                continue
             if t == "startup":
                 if r["id"] in self._startup_done or self._session_at is None:
                     continue
