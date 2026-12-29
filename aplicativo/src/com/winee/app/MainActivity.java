@@ -30,7 +30,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     private SharedPreferences prefs;
     private Orb orb;
     private TextView status, who, log, passwordText;
-    private Button mic, left, right, notes, receive;
+    private Button mic, left, right, notes, receive, alarms;
     private LinearLayout password, root, side;
     private Button passwordDone;
     private AlertDialog welcome;
@@ -72,16 +72,21 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         head.addView(side, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
         head.addView(small, new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(190)));
+        root.addOnLayoutChangeListener((v, x0, top, x1, bottom, a0, a1, a2, a3) -> {      // with the keyboard open, what is being typed matters more
+            int wanted = bottom - top < dp(560) ? View.GONE : View.VISIBLE;
+            if (head.getVisibility() != wanted) ui.post(() -> head.setVisibility(wanted));
+        });
         root.addView(centre(status = label("", 18, Skin.Role.TEXT)));
         root.addView(centre(who = label("", 13, Skin.Role.DIM)));
         who.setPadding(0, dp(4), 0, dp(10));
 
         LinearLayout row = row(root);
         mic = button(row, "", v -> { if (voice == null) allow(); else muted = !muted; refresh(); });
-        button(row, "Parar", v -> { if (voice != null) voice.hush(); if (hub != null) hub.send("stop"); });
+        button(row, "Parar", v -> { if (voice != null) voice.hush(); if (hub != null) hub.send("stop"); Ring.hush(this); });
         row = row(root);
         notes = button(row, "Minhas Memórias", v -> { if (hub != null) hub.send("notes"); });
-        receive = button(row, "Receber atualização", v -> receive());
+        alarms = button(row, "Alarmes e timers", v -> alarms());
+        receive = button(row, "Receber versão nova", v -> receive());
         row = row(root);
         left = button(row, "", v -> left());
         right = button(row, "", v -> right());
@@ -98,6 +103,8 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
                 else hub.send("password", "password", passwordField.getText().toString()); }
             passwordField.setText("");
         });
+        passwordField.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        passwordField.setOnEditorActionListener((v, a, e) -> { passwordDone.performClick(); return true; });
         password.setPadding(dp(4), dp(8), dp(4), 0);
         root.addView(password);
 
@@ -117,6 +124,10 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
                 line("Você: " + t);
                 say.setText("");
                 uninstall();
+            } else if (SWITCH.matcher(t).matches()) {
+                line("Você: " + t);
+                say.setText("");
+                mute(Ring.fold(t).contains("desativ"), false);
             } else if (!t.isEmpty() && hub != null && link == Hub.Status.CONNECTED) {
                 line("Você: " + t);
                 if (voice != null) voice.live = true;
@@ -159,12 +170,15 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         else if (!asked) { asked = true; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1); }
         hub = new Hub(prefs, version(), this);
         Updates.Result.screen = this;
+        Ring.screen = this::line;
+        Reminders.arm(this);
         if (Updates.allowed(this)) updates = new Updates(this, this);
         tick();
     }
 
     @Override protected void onStop() {
         ui.removeCallbacksAndMessages(null);
+        Ring.screen = null;
         if (welcome != null) welcome.dismiss();
         if (hub != null) hub.close();
         if (voice != null) voice.close();
@@ -179,6 +193,43 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
 
     private static final java.util.regex.Pattern UNINSTALL = java.util.regex.Pattern.compile("(?iu)\\s*(winee[, ]+)?((eu )?quero |pode |por favor,? )*"
             + "(se )?desinstal(ar|e|a)([- ]se)?( (a |o |esse |este )?(winee|aplicativo|app))?( (deste|desse|do meu|do) celular)?[ .!]*");
+
+    private static final java.util.regex.Pattern SWITCH = java.util.regex.Pattern.compile("(?iu)\\s*winee[, ]+(des)?ativ(e|ar|a)[ .!]*");
+
+    /** By voice, by text or by her: the same as the button. */
+    private void mute(boolean off, boolean beep) {
+        if (voice == null) { line("O microfone ainda não foi permitido neste celular."); return; }
+        muted = off;
+        if (off) voice.hush();
+        if (beep) voice.beep(!off);
+        refresh();
+    }
+
+    private void alarms() {
+        java.util.List<JSONObject> all = Reminders.of(this, profile);
+        AlertDialog.Builder b = dialog("Alarmes e timers", all.isEmpty() ? "Nada marcado. Peça por voz ou escreva: “me acorda às 7”, “timer de 10 minutos”, "
+                + "“me lembra de beber água às 15h”." : null).setNegativeButton("Fechar", null);
+        String[] names = new String[all.size()];
+        for (int i = 0; i < names.length; i++) names[i] = Reminders.when(all.get(i).optLong("at")) + "  " + Reminders.name(all.get(i))
+                + (all.get(i).optString("repeat").isEmpty() ? "" : " (" + all.get(i).optString("repeat").replace("diario", "todo dia").replace("dias_uteis", "dias úteis").replace("semanal", "toda semana") + ")");
+        if (names.length > 0) b.setItems(names, (d, i) -> dialog("Apagar?", names[i]).setPositiveButton("Apagar", (x, w) -> {
+            try { Reminders.run(this, new JSONObject().put("action", "apagar").put("id", all.get(i).optString("id")).put("who", profile)); }
+            catch (org.json.JSONException e) { line("Não apaguei: " + e.getMessage()); }
+            alarms();
+        }).show());
+        b.show();
+    }
+
+    /** She was asked for an alarm: it is set in this phone, and the brain gets the answer to tell. */
+    private void remind(int id, JSONObject a) {
+        String r;
+        try { r = Reminders.run(this, a.put("who", profile)); } catch (Exception e) { r = "failed: " + e.getMessage(); }
+        if (r.startsWith("ok") && a.optString("action", "criar").equals("criar") && !Ring.allowed(this)) {
+            r += ". Mas só toca se a pessoa permitir as notificações da Winee: a pergunta está na tela agora. Peça que ela permita";
+            if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 3);
+        }
+        if (hub != null) hub.send("reminded", "id", "" + id, "r", r);
+    }
 
     /** Android asks, and only then removes it. */
     private void uninstall() {
@@ -221,7 +272,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
 
     private void voice() {
         if (voice != null) return;
-        voice = new Voice(s -> { Hub h = hub; if (h != null) h.audio(s); },
+        voice = new Voice(s -> { Hub h = hub; if (h != null) h.audio(s); }, s -> { Hub h = hub; if (h != null) h.command(s); },
                 (m, played) -> { Hub h = hub; if (h != null) h.over(m, played); }, e -> ui.post(() -> line("Microfone: " + e)));
         refresh();
     }
@@ -233,6 +284,10 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
                 if (updates == null && hub != null) updates = new Updates(this, this);
                 receive();
             }
+            return;
+        }
+        if (code == 3) {
+            line(Ring.allowed(this) ? "Notificações permitidas: os alarmes vão tocar." : "Sem as notificações, os alarmes não tocam. Para mudar: Configurações, Aplicativos, Winee, Notificações.");
             return;
         }
         answered = true;
@@ -298,6 +353,8 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
                 case "usage": Panels.usage(this, m.optJSONObject("usage")); break;
                 case "notes": notes(m.optJSONArray("pages")); break;
                 case "uninstall": uninstall(); break;
+                case "mic": mute(!m.optBoolean("on"), true); break;
+                case "remind": remind(m.optInt("id"), m.optJSONObject("args")); break;
                 case "note": line("Aviso: " + m.optString("text") + "."); break;
                 default: break;
             }
@@ -380,17 +437,18 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     private void refresh() {
         Voice v = voice;
         boolean ready = link == Hub.Status.CONNECTED && known, speaking = v != null && v.speaking();
-        if (v != null) v.on = ready && !muted;
+        if (v != null) { v.on = ready && !muted; v.waiting = ready && muted; }
         boolean open = v != null && v.live;
         status.setText(link == Hub.Status.CHANGED ? "A central mudou" : link == Hub.Status.NOT_FOUND ? "Não achei a Winee Cérebro"
-                : !ready ? "Procurando a Winee Cérebro..." : speaking ? "Falando" : v == null ? "Sem microfone" : muted ? "Microfone desligado" : "Ouvindo");
+                : !ready ? "Procurando a Winee Cérebro..." : speaking ? "Falando" : v == null ? "Sem microfone" : muted ? "Microfone desligado. Diga “Winee Ative”" : "Ouvindo");
         who.setText(link == Hub.Status.NOT_FOUND ? "Conecte este celular ao mesmo Wi-Fi dela." : !ready ? ""
                 : profile.isEmpty() ? "Nenhum perfil em uso" : "Perfil: " + profile);
         side.setVisibility(ready && !profile.isEmpty() ? View.VISIBLE : View.GONE);
         hours.setVisibility(side.getVisibility());
         gauge.setVisibility(ready ? View.VISIBLE : View.GONE);
         notes.setVisibility(side.getVisibility());
-        receive.setText(Updates.allowed(this) ? "Receber atualização" : "Permitir atualizações");
+        alarms.setVisibility(side.getVisibility());
+        receive.setText("Receber versão nova");
         orb.show(!ready || muted || v == null ? Skin.now.off : speaking ? Skin.now.accent : Skin.now.ears, ready && (speaking || open && !muted), speaking);
         mic.setText(v == null ? "Permitir microfone" : muted ? "Ligar microfone" : "Desligar microfone");
         left.setText(link == Hub.Status.CHANGED ? "Resolver" : !ready ? "Endereço da central" : !naming.isEmpty() ? "Cancelar"
@@ -460,6 +518,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         b.setText(text);
         b.setAllCaps(false);
         b.setTextSize(14);
+        b.setPadding(dp(4), 0, dp(4), 0);       // two lines fit
         b.setStateListAnimator(null);
         Skin.as(b, Skin.Role.BUTTON);
         b.setOnClickListener(l);

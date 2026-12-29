@@ -239,7 +239,8 @@ final class Day {
                 for (String s : items.split("[;\n]")) {
                     s = clean(s);
                     if (s.isEmpty()) continue;
-                    if (s.length() > 300) s = s.substring(0, 300);
+                    int most = want.equals("notas") ? 1000 : 300;
+                    if (s.length() > most) s = s.substring(0, most);
                     if (Store.secret(s)) { said.append("failed: senhas, chaves, documentos e cartões não ficam nas notas"); return null; }
                     boolean there = false;
                     for (int i : at) there |= Store.fold(lines.get(i).substring(2)).trim().equals(Store.fold(s));

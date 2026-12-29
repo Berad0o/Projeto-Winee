@@ -82,6 +82,9 @@ final class Hub {
 
     void audio(short[] pcm) { send("audio", "d", text(pcm)); }
 
+    /** Heard with the microphone off: the brain looks for "Winee Ative" in it, and for nothing else. */
+    void command(short[] pcm) { send("cmd", "d", text(pcm)); }
+
     /** Heard while she speaks, and what was playing then: the brain looks for "para" in it, and for nothing else. */
     void over(short[] pcm, short[] played) { send("over", "d", text(pcm), "r", text(played)); }
 

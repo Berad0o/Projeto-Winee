@@ -43,7 +43,8 @@ final class Wake {
     void stop() { running = false; thread.interrupt(); }
 
     private void loop(String path) {
-        try (Model model = new Model(path)) {
+        try {
+            Model model = StopWord.model(path);
             Log.add("Escuta local pronta.");
             long base = 0, fed = 0;
             Recognizer r = open(model);

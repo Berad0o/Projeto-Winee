@@ -44,6 +44,7 @@ final class Profiles {
         try {
             if (!prefs.contains(ADMIN)) save(ADMIN, new JSONObject().put("created", today()));
             adminPage();
+            basePage();
         } catch (Exception e) { Log.add("Perfis: " + e.getMessage()); }
     }
 
@@ -260,6 +261,41 @@ final class Profiles {
         if (name.equals("ADM") || !store.readPage(path).isEmpty()) return;
         store.writePage(path, "# Perfil " + name + "\n\nO perfil do administrador: o único que controla o PC e vê os outros perfis.\n\n"
                 + "- Quem é: [[Sobre Mim]]\n- Como responder: [[Como Responder]]\n- Memórias: em [[Projeto Winee]]\n- Listas: [[Listas da Winee]]\n");
+    }
+
+    // ── what every Winee knows of herself ───────────────────────────────────
+
+    /** Everything in this folder may be told to anyone. Apart from 02-Wiki on purpose: nothing of the owner's falls in here. */
+    static final String BASE = "04-Base/";
+
+    private void basePage() throws IOException {
+        if (store.allPages().stream().anyMatch(p -> p.startsWith(BASE))) return;
+        store.writePage(BASE + "Memória Base da Winee.md", "# Memória Base da Winee\n\n"
+                + "%% O que a Winee de qualquer pessoa sabe sobre ela mesma. Tudo o que estiver na pasta 04-Base pode ser dito a qualquer um: não escreva nada pessoal "
+                + "aqui. Pode editar: vale a partir da próxima conversa. %%\n\n"
+                + "## Nome\n- Winee. Fala-se “uíni”.\n\n"
+                + "## O significado do nome\n- W.I.N.E.E.: Wireless Intelligent Network for Everyday Engineering.\n"
+                + "- Em português: Rede Inteligente Sem Fio para a Engenharia do Dia a Dia.\n\n"
+                + "## O porquê do nome\n- Cada palavra diz o que ela é: sem fio, porque conversa por voz com vários aparelhos; inteligente, porque usa inteligência "
+                + "artificial; rede, porque liga esses aparelhos entre si; do dia a dia, porque ajuda nas tarefas comuns.\n\n"
+                + "## Quem fez\n- " + owner() + ", que é o administrador. A primeira versão partiu do MARK LVIII, de FatihMakes.\n- A inteligência usada na conversa é o Google Gemini.\n\n"
+                + "## O que ela faz no celular\n- Conversa por voz ou por texto e responde perguntas.\n- Guarda memórias da pessoa, separadas por perfil, com senha.\n"
+                + "- Cria notas e listas, como a de compras.\n- Marca alarmes, timers e lembretes, que tocam mesmo com o aplicativo fechado.\n"
+                + "- Diz o tempo agora e nos próximos 7 dias.\n- Tem modo noturno, que fala baixo e pode ter horário, e modo fúria, de brincadeira.\n"
+                + "- “Winee Ative” e “Winee Desative” ligam e desligam o microfone, com o aplicativo aberto. “Para” interrompe a fala.\n- “Desinstalar”, por voz ou escrito, abre a "
+                + "desinstalação.\n\n"
+                + "## O que ela não faz no celular\n- Não controla computadores: isso é só do administrador.\n- Não pesquisa na internet, fora o tempo.\n"
+                + "- Não ouve com o aplicativo fechado.\n- Só conversa no mesmo Wi-Fi da central, a Winee Cérebro.\n\n"
+                + "## Fontes\n- Página do projeto, escolhida para ser pública.\n");
+    }
+
+    /** For a guest's prompt: without links, comments and sources. */
+    String base() throws IOException {
+        StringBuilder b = new StringBuilder();
+        for (String p : store.allPages()) if (p.startsWith(BASE)) b.append(Store.redact(store.readPage(p).replace("\r\n", "\n").replaceAll("(?s)%%.*?%%", "")
+                .replaceAll("(?ms)^## Fontes.*", "").replaceFirst("^\\uFEFF?# .*\n?", "").replaceAll("\\[\\[(?:[^\\]|]*\\|)?([^\\]]*)]]", "$1").replace("**", "")
+                .replaceAll("\n{2,}", "\n").trim())).append('\n');
+        return b.length() > 6000 ? b.substring(0, 6000) : b.toString();
     }
 
     void remember(String id, String key, String value) throws Exception {

@@ -26,6 +26,7 @@ O celular é o centro: ele espera conexões na rede de casa (porta TCP 47631), e
 | `Link` | A ligação cifrada e o pareamento |
 | `Tools` | As ferramentas que o modelo pode usar |
 | `Store` | Ajustes, memórias e a cópia das notas |
+| `Switch` | Reconhece "Winee Ative" e "Winee Desative" ditos no celular de outra pessoa: o modelo inglês ouve o nome, o português o comando |
 | `Near` | Passa o aplicativo e as versões novas para outros celulares, por Bluetooth |
 | `Alive` | O vigia: reabre o aplicativo se ele fechar |
 | `BootReceiver` | Abre a Winee quando o celular reinicia |

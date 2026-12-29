@@ -305,7 +305,8 @@ final class Tools {
                         + "que apareçam nele. O microfone se liga e desliga com \"Winee On\" e \"Winee Off\", e o "
                         + "próprio aplicativo cuida disso; se \"Winee Off\" chegar até você, ele não percebeu: chame "
                         + "desligar_microfone antes de responder, e nunca diga que desligou sem chamar. Se a frase parecer conversa de outras pessoas ou da "
-                        + "televisão, e não um pedido a você, não responda.\n\n")
+                        + "televisão, e não um pedido a você, não responda. \"Winee Ative\" e \"Winee Desative\" são os comandos dos celulares das outras pessoas: "
+                        + "se ouvir só isso, não responda nem mude o seu microfone.\n\n")
                 .append("APARELHOS\nVocê está no celular. ");
         boolean any = false;
         for (Map.Entry<String, ?> e : store.prefs.getAll().entrySet())

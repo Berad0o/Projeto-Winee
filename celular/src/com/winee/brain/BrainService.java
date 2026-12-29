@@ -148,6 +148,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                 String path = model("modelo"), pt = model("modelo-pt");
                 if (!running) return;
                 wake = new Wake(path, this);
+                english = path;
                 speech = pt;
                 stopWord = new StopWord(pt, echo, this::heardStop);
                 new Thread(this::listen, "Mic").start();
@@ -474,6 +475,10 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             stopTalking();
         } else for (Link.Peer p : computers()) if (p.speaking) send(p, "stop_heard", null);
     }
+
+    private volatile String english = "";
+
+    Switch switcher(java.util.function.Consumer<Boolean> said) { return speech.isEmpty() || english.isEmpty() ? null : new Switch(english, speech, said); }
 
     StopWord stopWord(Echo e, Runnable onStop) { return speech.isEmpty() ? null : new StopWord(speech, e, onStop); }
 

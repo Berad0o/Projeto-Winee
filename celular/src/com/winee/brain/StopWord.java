@@ -20,11 +20,13 @@ import java.util.concurrent.BlockingQueue;
 final class StopWord {
     private static final String GRAMMAR = "[\"para\",\"parar\",\"[unk]\"]";
     private static final int WAIT = 2;                       // blocks of 100 ms for a word of hers to show up as such
-    private static Model shared;
+    private static final java.util.Map<String, Model> SHARED = new java.util.HashMap<>();
 
-    private static synchronized Model model(String path) throws java.io.IOException {
-        if (shared == null) shared = new Model(path);
-        return shared;
+    /** Kept for as long as the app runs: each is tens of megabytes, and every guest uses the same. */
+    static synchronized Model model(String path) throws java.io.IOException {
+        Model m = SHARED.get(path);
+        if (m == null) SHARED.put(path, m = new Model(path));
+        return m;
     }
 
     private static final class Sound {

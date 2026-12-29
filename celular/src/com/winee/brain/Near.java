@@ -77,7 +77,7 @@ final class Near {
             catch (Told e) { told = "não deu certo: " + e.getMessage(); }
             catch (Exception e) {
                 android.util.Log.i("Winee", "bluetooth: " + e);
-                told = "não deu certo: " + (update ? "a Winee de lá não respondeu. Ela precisa estar aberta na tela, com o Receber atualização permitido, e os "
+                told = "não deu certo: " + (update ? "a Winee de lá não respondeu. Ela precisa estar aberta na tela, com o botão Receber versão nova já permitido, e os "
                         + "celulares perto um do outro. Se a de lá for anterior à 0.3.0, é preciso instalar de novo por cima"
                         : "não consegui falar com ele. O Bluetooth de lá precisa estar ligado, e os celulares perto um do outro");
             } finally { busy.set(false); }

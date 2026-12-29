@@ -1,9 +1,6 @@
 package com.winee.brain;
 
 import android.app.AlarmManager;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -23,15 +20,17 @@ import java.util.Locale;
 
 /**
  * Reminders and timers. Kept on the phone and woken by Android's alarm clock, so
- * they go off without the PC, without internet and with the microphone off.
+ * they go off without the PC, without internet and with the microphone off. The
+ * guest app uses this same file; how each one rings is in its own Ring. On a guest's
+ * phone each belongs to a profile (`who`), and only that one sees it.
  */
 public class Reminders extends BroadcastReceiver {
-    private static final String KEY = "lembretes", CHANNEL = "lembretes";
+    private static final String KEY = "lembretes";
     private static final Locale BR = new Locale("pt", "BR");
     private static final int MOST = 50;
 
     @Override public void onReceive(Context c, Intent i) {
-        for (JSONObject r : due(c, System.currentTimeMillis())) announce(c, r);
+        for (JSONObject r : due(c, System.currentTimeMillis())) Ring.announce(c, r);
         arm(c);
     }
 
@@ -39,8 +38,8 @@ public class Reminders extends BroadcastReceiver {
 
     static synchronized String run(Context c, JSONObject a) throws JSONException {
         switch (a.optString("action", "criar")) {
-            case "listar": return list(c);
-            case "apagar": return remove(c, a.optString("id").trim(), a.optString("text"));
+            case "listar": return list(c, a.optString("who"));
+            case "apagar": return remove(c, a.optString("id").trim(), a.optString("text"), a.optString("who"));
             case "criar": return add(c, a);
             default: return "failed: action é criar, listar ou apagar";
         }
@@ -49,7 +48,7 @@ public class Reminders extends BroadcastReceiver {
     private static String add(Context c, JSONObject a) throws JSONException {
         long now = System.currentTimeMillis(), at;
         String text = a.optString("text").trim().replaceAll("\\s+", " "), repeat = a.optString("repeat").trim();
-        String seconds = a.optString("in_seconds").trim(), when = a.optString("when").trim();
+        String seconds = a.optString("in_seconds").trim(), when = a.optString("when").trim(), kind = a.optString("kind").trim();
         boolean timer = !seconds.isEmpty();
         if (!repeat.matches("|diario|dias_uteis|semanal")) return "failed: repeat é diario, dias_uteis ou semanal";
         if (timer) {
@@ -61,6 +60,7 @@ public class Reminders extends BroadcastReceiver {
             at = parse(when, now);
             if (at < 0) return "failed: when é AAAA-MM-DD HH:MM";
             if (at <= now) return "failed: esse horário já passou; agora são " + when(now);
+            if (text.isEmpty() && kind.equals("alarme")) text = "Alarme";
             if (text.isEmpty()) return "failed: faltou dizer o que lembrar";
         }
         JSONArray all = all(c);
@@ -68,7 +68,7 @@ public class Reminders extends BroadcastReceiver {
         int id = 1;
         for (int i = 0; i < all.length(); i++) id = Math.max(id, all.getJSONObject(i).getInt("id") + 1);
         if (text.length() > 200) text = text.substring(0, 200);
-        all.put(new JSONObject().put("id", id).put("at", at).put("text", text).put("repeat", repeat)
+        all.put(new JSONObject().put("id", id).put("at", at).put("text", text).put("repeat", repeat).put("kind", kind).put("who", a.optString("who"))
                 .put("length", timer ? Math.round((at - now) / 1000.0) : 0));
         save(c, all);
         arm(c);
@@ -76,9 +76,17 @@ public class Reminders extends BroadcastReceiver {
                 + (repeat.isEmpty() ? "" : ", repete: " + repeat) + " (id " + id + ")";
     }
 
-    static synchronized String list(Context c) {
+    static String list(Context c) { return list(c, ""); }
+
+    static synchronized List<JSONObject> of(Context c, String who) {
         List<JSONObject> all = sorted(c);
-        if (all.isEmpty()) return "ok: nenhum lembrete nem timer marcado";
+        all.removeIf(r -> !r.optString("who").equals(who));
+        return all;
+    }
+
+    static String list(Context c, String who) {
+        List<JSONObject> all = of(c, who);
+        if (all.isEmpty()) return "ok: nenhum lembrete, alarme nem timer marcado";
         long now = System.currentTimeMillis();
         StringBuilder b = new StringBuilder("ok:");
         for (JSONObject r : all)
@@ -88,14 +96,14 @@ public class Reminders extends BroadcastReceiver {
         return b.toString();
     }
 
-    private static String remove(Context c, String id, String text) throws JSONException {
+    private static String remove(Context c, String id, String text, String who) throws JSONException {
         JSONArray all = all(c), left = new JSONArray();
-        String want = Store.fold(text).trim();
+        String want = Ring.fold(text).trim();
         List<String> gone = new ArrayList<>();
         for (int i = 0; i < all.length(); i++) {
             JSONObject r = all.getJSONObject(i);
-            boolean hit = id.equals("todos") || (!id.isEmpty() ? id.equals(r.optString("id"))
-                    : !want.isEmpty() && Store.fold(name(r)).contains(want));
+            boolean hit = r.optString("who").equals(who) && (id.equals("todos") || !id.isEmpty() ? id.equals(r.optString("id"))
+                    : !want.isEmpty() && Ring.fold(name(r)).contains(want));
             if (hit) gone.add(name(r)); else left.put(r);
         }
         if (gone.isEmpty()) return "failed: não achei esse lembrete; use listar para ver os ids";
@@ -118,7 +126,7 @@ public class Reminders extends BroadcastReceiver {
             if (all.isEmpty()) { m.cancel(p); return; }
             m.setAlarmClock(new AlarmManager.AlarmClockInfo(all.get(0).getLong("at"), PendingIntent.getActivity(c, 4,
                     new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)), p);
-        } catch (Exception e) { Log.add("Lembretes: " + e.getMessage()); }
+        } catch (Exception e) { Ring.log("Lembretes: " + e.getMessage()); }
     }
 
     /** Takes out the ones whose time has come, and puts the repeating ones at their next time. */
@@ -133,7 +141,7 @@ public class Reminders extends BroadcastReceiver {
                 if (!r.optString("repeat").isEmpty()) left.put(r.put("at", next(r.getLong("at"), r.getString("repeat"), now)));
             }
             if (!out.isEmpty()) save(c, left);
-        } catch (JSONException e) { Log.add("Lembretes: " + e.getMessage()); }
+        } catch (JSONException e) { Ring.log("Lembretes: " + e.getMessage()); }
         return out;
     }
 
@@ -147,35 +155,16 @@ public class Reminders extends BroadcastReceiver {
         return k.getTimeInMillis();
     }
 
-    /** The notification always; the voice when she is up, and she comes back up when she is not. */
-    private static void announce(Context c, JSONObject r) {
-        boolean timer = r.optLong("length") > 0;
-        boolean late = System.currentTimeMillis() - r.optLong("at") > 10 * 60_000;
-        NotificationManager nm = c.getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Lembretes e timers", NotificationManager.IMPORTANCE_HIGH));
-        nm.notify(100 + r.optInt("id"), new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_mic)
-                .setContentTitle(timer ? "O tempo acabou" : "Lembrete").setContentText(name(r)).setAutoCancel(true)
-                .setCategory(Notification.CATEGORY_ALARM).setWhen(r.optLong("at")).setShowWhen(true)
-                .setContentIntent(PendingIntent.getActivity(c, 4, new Intent(c, MainActivity.class),
-                        PendingIntent.FLAG_IMMUTABLE)).build());
-        Log.add((timer ? "Timer: " : "Lembrete: ") + name(r));
-        String say = (timer ? r.optString("text").isEmpty() ? "O tempo acabou: " + name(r) : "O tempo acabou: " + r.optString("text")
-                : "Lembrete: " + name(r)) + (late ? ". Era para as " + when(r.optLong("at")) : "") + ".";
-        BrainService b = BrainService.current;
-        if (b != null) b.remind(say); else Alive.schedule(c, 3000);
-    }
-
     // ── small pieces ────────────────────────────────────────────────────────
 
     private static JSONArray all(Context c) {
-        try { return new JSONArray(Store.get(c).prefs.getString(KEY, "[]")); }
+        try { return new JSONArray(Ring.prefs(c).getString(KEY, "[]")); }
         catch (JSONException e) { return new JSONArray(); }
     }
 
     private static void save(Context c, JSONArray all) {
-        Store.get(c).prefs.edit().putString(KEY, all.toString()).commit();
-        Runnable r = BrainService.onState;
-        if (r != null) r.run();
+        Ring.prefs(c).edit().putString(KEY, all.toString()).commit();
+        Ring.changed();
     }
 
     private static List<JSONObject> sorted(Context c) {
@@ -193,7 +182,7 @@ public class Reminders extends BroadcastReceiver {
                 + (all.size() > 1 ? " (+" + (all.size() - 1) + ")" : "");
     }
 
-    private static String name(JSONObject r) {
+    static String name(JSONObject r) {
         String t = r.optString("text");
         return !t.isEmpty() ? t : "timer de " + span(r.optLong("length"));
     }
@@ -213,7 +202,7 @@ public class Reminders extends BroadcastReceiver {
         } catch (ParseException e) { return -1; }
     }
 
-    private static String when(long at) { return new SimpleDateFormat("EEE dd/MM HH:mm", BR).format(new Date(at)); }
+    static String when(long at) { return new SimpleDateFormat("EEE dd/MM HH:mm", BR).format(new Date(at)); }
 
     static String span(long s) {
         long d = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60;

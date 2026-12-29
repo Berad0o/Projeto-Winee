@@ -2,6 +2,12 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.5.0 e aplicativo 0.5.0 (29/12/2026)
+- No aplicativo das outras pessoas: notas, alarmes, timers e lembretes por voz ou por escrito. Eles ficam no celular da pessoa e tocam com o aplicativo fechado e longe do Cérebro. Um botão mostra e apaga o que está marcado.
+- "Winee Ative" e "Winee Desative" ligam e desligam o microfone do aplicativo, enquanto ele está aberto. São diferentes de "Winee On" e "Winee Off" para um aparelho não mexer no outro. Com o microfone desligado, o som das frases vai só até o Cérebro, na mesma rede, que procura o comando sem mandar nada à internet.
+- Memória base: uma página pública com o nome, o significado e o que ela faz, que a Winee de qualquer perfil consulta junto com as memórias da pessoa.
+- Com o teclado aberto, o aplicativo não esconde mais o campo e o botão da senha.
+
 ## PC 0.1.13 e Cérebro 0.4.3 (28/12/2026)
 - Com o microfone desligado, ela não fala por conta própria: nada de puxar conversa, saudação, notícias, alertas do sistema ou aviso de computador desconectado. Lembretes marcados pelo usuário continuam.
 - Ela não liga nem troca o microfone em uma fala que o usuário não pediu.

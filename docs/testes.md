@@ -11,6 +11,8 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 | Ela dizer "para" numa história e se interromper | Não aconteceu, em cerca de 15 vezes |
 | Aplicativo derrubado de propósito | Voltou sozinho em 5 segundos, ouvindo |
 | Microfone bloqueado de propósito por alguns minutos | O vigia percebeu e reiniciou a escuta em cerca de 8 minutos |
+| "Winee Ative" e "Winee Desative" no aplicativo | Vozes sintéticas naturais, com e sem ruído: 15 de 15; nenhum engano em 17 outras frases. Pelo ar, no A32: 4 de 4. Uma voz robótica lenta falhou às vezes com ruído |
+| Timer do aplicativo, com ele fechado | Tocou na hora, com o som de alarme |
 | Tela de descanso, ao receber "Winee On" e ao responder | Voltou à tela normal nos dois casos |
 | Celular reiniciado | Abriu sozinha em cerca de 2 minutos |
 | Timer de 20 segundos no A32 | Tocou menos de um décimo de segundo depois da hora |

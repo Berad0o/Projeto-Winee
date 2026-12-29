@@ -21,7 +21,7 @@ final class Voice {
 
     interface Over { void hear(short[] mic, short[] played); }
 
-    private final Consumer<short[]> sound;
+    private final Consumer<short[]> sound, command;
     private final Over over;
     private final Echo echo = new Echo();                 // here only lines up what is heard with what is playing
     private volatile AudioTrack track;
@@ -32,10 +32,13 @@ final class Voice {
     private volatile boolean running = true, flush;
     /** Sentences are for her; and a conversation is open at the brain. */
     volatile boolean on, live;
+    /** With `on` false: the brain is there to hear "Winee Ative". */
+    volatile boolean waiting;
     volatile long playEnd;
 
-    Voice(Consumer<short[]> sound, Over over, Consumer<String> trouble) {
+    Voice(Consumer<short[]> sound, Consumer<short[]> command, Over over, Consumer<String> trouble) {
         this.sound = sound;
+        this.command = command;
         this.over = over;
         this.trouble = trouble;
         new Thread(this::listen, "Mic").start();
@@ -49,6 +52,14 @@ final class Voice {
     void say(byte[] pcm) {
         playEnd = Math.max(System.currentTimeMillis() + 150, playEnd) + pcm.length / 48;
         out.add(pcm);
+    }
+
+    /** Switched by voice: a short sound says so, and it is not taken for someone speaking. */
+    void beep(boolean on) {
+        playEnd = Math.max(playEnd, System.currentTimeMillis() + 400);
+        android.media.ToneGenerator t = new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70);
+        t.startTone(on ? android.media.ToneGenerator.TONE_PROP_ACK : android.media.ToneGenerator.TONE_PROP_NACK, 300);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(t::release, 600);
     }
 
     void hush() {
@@ -94,10 +105,18 @@ final class Voice {
             if (now < playEnd + 300) over.hear(b, echo.reference(at, b.length));      // with the microphone off too, like the button
             return;
         }
-        if (!on) { ears.reset(); ears.learn(b); before.clear(); return; }
+        if (!on && !waiting) { ears.reset(); ears.learn(b); before.clear(); return; }
         Ears.Verdict v = ears.hear(b, () -> false);
         if (v == Ears.Verdict.HOLD) return;
         List<short[]> all = ears.take();
+        if (!on) {
+            if (v == Ears.Verdict.START) { for (short[] s : before) command.accept(s); before.clear(); }
+            for (short[] s : all) {
+                if (v != Ears.Verdict.ROOM) command.accept(s);
+                else { before.addLast(s); if (before.size() > 5) before.removeFirst(); }
+            }
+            return;
+        }
         if (!live && v == Ears.Verdict.START) {
             live = true;
             for (short[] s : before) sound.accept(s);
