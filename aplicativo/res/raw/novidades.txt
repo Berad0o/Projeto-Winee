@@ -1,3 +1,6 @@
+0.7.1
+- Corrigido: o que você digitava podia se perder, na senha do perfil ou quando chegava uma resposta da Winee.
+- A Winee não para mais de conversar por um limite dela: agora só o limite do Gemini vale.
 0.7.0
 - Atualização pelo Wi-Fi: pergunte “tem alguma atualização nova?”. A Winee confere, diz a versão e, se você quiser, atualiza sem Bluetooth.
 - Notas da atualização: depois de atualizar, esta tela conta o que mudou. Para ouvir de novo, pergunte “o que mudou na atualização?”.

@@ -291,7 +291,7 @@ public class MainActivity extends Activity {
         peers.setText((names.length() > 0 ? "Conectado: " + names + route : "Nenhum computador conectado")
                 + (next.isEmpty() ? "" : "\n" + next));
         log.setText(Log.text());
-        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        scroll.post(() -> scroll.scrollTo(0, log.getHeight()));      // fullScroll would take the focus from what is being typed
     }
 
     private void showCode() {

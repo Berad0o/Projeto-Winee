@@ -32,6 +32,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     private TextView status, who, log, passwordText;
     private Button mic, left, right, notes, receive, alarms;
     private LinearLayout password, root, side;
+    private FrameLayout head;
     private Button passwordDone;
     private AlertDialog welcome;
     private ModeButton night, fury, hours, gauge;
@@ -50,14 +51,21 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         prefs = getSharedPreferences("winee", MODE_PRIVATE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        root = new LinearLayout(this);
+        root = new LinearLayout(this) {
+            /** With the keyboard open, what is being typed matters more. Before measuring: a field left without height loses the focus. */
+            @Override protected void onMeasure(int w, int h) {
+                int wanted = MeasureSpec.getSize(h) < dp(560) ? GONE : VISIBLE;
+                if (head != null && head.getVisibility() != wanted) head.setVisibility(wanted);
+                super.onMeasure(w, h);
+            }
+        };
         root.setOrientation(LinearLayout.VERTICAL);
         Skin.as(root, Skin.Role.BACK);
         root.setPadding(dp(18), dp(14), dp(18), dp(14));
         root.addView(centre(label("W I N E E", 22, Skin.Role.TEXT)));
         root.addView(centre(label("Versão " + version(), 12, Skin.Role.DIM)));
         orb = new Orb(this);
-        FrameLayout head = new FrameLayout(this);
+        head = new FrameLayout(this);
         head.addView(orb);
         LinearLayout small = new LinearLayout(this);
         side = new LinearLayout(this);
@@ -72,10 +80,6 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         head.addView(side, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
         head.addView(small, new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(190)));
-        root.addOnLayoutChangeListener((v, x0, top, x1, bottom, a0, a1, a2, a3) -> {      // with the keyboard open, what is being typed matters more
-            int wanted = bottom - top < dp(560) ? View.GONE : View.VISIBLE;
-            if (head.getVisibility() != wanted) ui.post(() -> head.setVisibility(wanted));
-        });
         root.addView(centre(status = label("", 18, Skin.Role.TEXT)));
         root.addView(centre(who = label("", 13, Skin.Role.DIM)));
         who.setPadding(0, dp(4), 0, dp(10));
@@ -572,7 +576,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         if (Looper.myLooper() != Looper.getMainLooper()) { ui.post(() -> line(s)); return; }
         String t = log.getText() + (log.length() > 0 ? "\n\n" : "") + s;
         log.setText(t.length() > 8000 ? t.substring(t.length() - 8000) : t);
-        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        scroll.post(() -> scroll.scrollTo(0, log.getHeight()));      // fullScroll would take the focus from what is being typed
     }
 
     private AlertDialog.Builder dialog(String title, String text) {

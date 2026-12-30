@@ -16,12 +16,13 @@ import java.util.TimeZone;
 /**
  * How much of the day's use went, and to whom. Gemini tells what each answer cost
  * but never how much is left, so 100% is a figure kept here: a starting guess,
- * lowered on the day Gemini refuses for quota before it was reached. The owner is
- * only counted; everyone else together may use SHARE percent.
+ * put where Gemini refuses for quota, and moved up on a day that goes past it. The
+ * owner is only counted; everyone else together may use SHARE percent. At 100, as the
+ * owner asked on 2026-12-30, nobody is stopped here: only Gemini says no.
  */
 final class Usage {
     static final String OWNER = "adm";
-    static final int SHARE = 70;
+    static final int SHARE = 100;
     private static final long DAILY = 4_000_000, LEAST = 1_000_000;
     private static final TimeZone ZONE = TimeZone.getTimeZone("America/Los_Angeles");     // where Gemini's day turns
 
@@ -49,6 +50,8 @@ final class Usage {
             JSONObject d = day(), by = d.getJSONObject("by");
             by.put(who, by.optLong(who) + tokens);
             prefs.edit().putString("day", d.toString()).apply();
+            long all = used(true) + used(false);
+            if (all > budget()) prefs.edit().putLong("budget", all + all / 4).apply();       // it was more than we thought
         } catch (JSONException ignored) { }
     }
 
@@ -62,7 +65,8 @@ final class Usage {
     /** Gemini said the quota is gone. Too early in the count it is some other limit, of the minute perhaps. */
     synchronized void refused() {
         long all = used(true) + used(false);
-        if (all >= LEAST && all < budget()) prefs.edit().putLong("budget", all).apply();
+        if (all >= LEAST) prefs.edit().putLong("budget", all).apply();
+        Log.add("O Gemini recusou por limite, com " + all / 1000 + " mil tokens usados hoje" + (all >= LEAST ? "; anotei como o limite do dia." : "; parece ser o limite por minuto."));
     }
 
     private static int percent(long part, long whole) { return part <= 0 ? 0 : (int) Math.max(1, Math.min(100, part * 100 / whole)); }
@@ -75,7 +79,7 @@ final class Usage {
         return most <= 0 ? 100 : percent(theirs, most);
     }
 
-    boolean guestsMay() { return guests() < 100; }
+    boolean guestsMay() { return SHARE >= 100 || guests() < 100; }
 
     String renews() {
         Calendar c = Calendar.getInstance(ZONE);
@@ -91,7 +95,7 @@ final class Usage {
         long all = budget();
         try {
             JSONArray rows = new JSONArray().put(row("Você, o administrador", percent(used(true), all), "sem limite"))
-                    .put(row("Todas as outras pessoas", percent(used(false), all), "podem usar até " + SHARE + "%, juntas"));
+                    .put(row("Todas as outras pessoas", percent(used(false), all), SHARE >= 100 ? "sem limite, por enquanto" : "podem usar até " + SHARE + "%, juntas"));
             JSONObject by = day().getJSONObject("by");
             for (Iterator<String> i = by.keys(); i.hasNext(); ) {
                 String k = i.next();
@@ -111,8 +115,8 @@ final class Usage {
         try {
             return new JSONObject().put("pct", guests()).put("title", "do limite de hoje").put("rows", new JSONArray()
                     .put(row("Você", percent(mine, most), "")).put(row("Outras pessoas", percent(used(false) - mine, most), "")))
-                    .put("foot", "O limite é dividido entre todas as pessoas que usam esta Winee. Quando chega a 100%, ela volta a "
-                            + "conversar às " + renews() + ". É uma estimativa.");
+                    .put("foot", "O limite é do Gemini, dividido entre todas as pessoas que usam esta Winee, e aqui é só uma estimativa: ela conversa até ele "
+                            + "recusar. Zera às " + renews() + ".");
         } catch (JSONException e) { return new JSONObject(); }
     }
 
@@ -122,6 +126,6 @@ final class Usage {
 
     synchronized String describe() {
         return "uso de hoje, estimado: " + total() + "% no total; administrador " + percent(used(true), budget())
-                + "%, sem limite; outras pessoas " + percent(used(false), budget()) + "%, de no máximo " + SHARE + "% somadas; zera às " + renews();
+                + "%, sem limite; outras pessoas " + percent(used(false), budget()) + "%, " + (SHARE >= 100 ? "sem limite por enquanto" : "de no máximo " + SHARE + "% somadas") + "; só o Gemini pode recusar; zera às " + renews();
     }
 }

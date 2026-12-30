@@ -7,7 +7,9 @@ passed a syntax check and did nothing when used.
 
 ## Version
 
-Every change raises `PC_VERSION` in `gui/theme.py` (shown in the header). The
+Every change raises `PC_VERSION` in `gui/theme.py` (shown in the header): only
+the last number, 0 to 9, then the middle one (0.7.9, 0.8.0). 1.0.0 is the
+owner's decision, never reached by counting. The
 phone app has its own, `android:versionName` and `versionCode` in
 `Winee Android/AndroidManifest.xml`.
 

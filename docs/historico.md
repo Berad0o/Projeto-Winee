@@ -2,6 +2,10 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.7.1 e aplicativo 0.7.1 (30/12/2026)
+- O limite de 70% das outras pessoas foi retirado por enquanto: ela conversa até o Gemini recusar, e o Cérebro anota quanto tinha sido usado, para conhecer o limite real.
+- Corrigido no aplicativo: o texto digitado se perdia na senha do perfil, ao abrir o teclado, e quando chegava uma resposta.
+
 ## Cérebro 0.7.0 e aplicativo 0.7.0 (30/12/2026)
 - Atualização pelo Wi-Fi: a pessoa pergunta se há versão nova, a Winee confere no Cérebro, diz a versão e o que muda, e só atualiza depois do sim. Também por botão. O arquivo vem pela ligação cifrada e só é aceito com a mesma assinatura e uma versão mais nova.
 - Notas da atualização: na primeira abertura da versão nova, a tela conta o que mudou.

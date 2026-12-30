@@ -30,7 +30,7 @@ O celular continua funcionando com o computador desligado.
 | **Resumo do dia** | Tempo, agenda do Google, lembretes e estado do PC em uma resposta |
 | **Listas por voz** | "Anota leite na lista de compras" vai para uma página do Obsidian |
 | **Modo Noturno e Modo Fúria** | No primeiro, só responde se chamada pelo nome. Pode ligar sozinho no horário escolhido, e a tela fica quase preta. O segundo é brincadeira: ela responde furiosa e a tela fica vermelha |
-| **Uso do dia** | Mostra em porcentagem, por estimativa, quanto da API já foi usado. As outras pessoas dividem até 70%; o administrador não tem limite |
+| **Uso do dia** | Mostra em porcentagem, por estimativa, quanto da API já foi usado, e aprende o limite real quando o Gemini recusa |
 | **PIN falado** | Pedido antes de desligar o PC e de outras ações perigosas. Quem confere é o programa, não o modelo de voz |
 | **Memória no Obsidian** | Responde usando as notas sem ninguém pedir, e anota em páginas próprias. PC, notebook e celular se sincronizam |
 | **Perfis** | Outras pessoas usam a Winee no próprio Android, com nome, senha e memórias separadas. Tem notas, alarmes, timers e o comando "Winee Ative" / "Winee Desative". O aplicativo tem 93 KB e nenhum segredo: a conversa é aberta pelo Cérebro |
