@@ -86,7 +86,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         row = row(root);
         notes = button(row, "Minhas Memórias", v -> { if (hub != null) hub.send("notes"); });
         alarms = button(row, "Alarmes e timers", v -> alarms());
-        receive = button(row, "Receber versão nova", v -> receive());
+        receive = button(row, "Passar ou receber a Winee", v -> bluetooth());
         row = row(root);
         left = button(row, "", v -> left());
         right = button(row, "", v -> right());
@@ -238,11 +238,36 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         catch (android.content.ActivityNotFoundException e) { line("Não consegui abrir. Segure o ícone da Winee e toque em Desinstalar."); }
     }
 
+    private Runnable after;                                         // what was wanted when Bluetooth had to be allowed first
+
+    private void near(Runnable then) {
+        if (Updates.allowed(this)) { then.run(); return; }
+        after = then;
+        requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2);
+    }
+
+    private void bluetooth() {
+        dialog("Winee por Bluetooth", null).setItems(new String[]{"Instalar em outro celular", "Passar só a atualização", "Receber uma versão nova"}, (d, i) ->
+                near(i == 2 ? this::receive : () -> share(i == 1))).show();
+    }
+
+    /** This same app, as it is installed here. The other person accepts it there, and Android asks them too. */
+    private void share(boolean update) {
+        Pass.ask(this, update, (to, u) -> {
+            try {
+                android.content.pm.PackageInfo me = getPackageManager().getPackageInfo(getPackageName(), 0);
+                String name = Pass.name(to);
+                boolean going = Pass.send(to, u, new java.io.File(getApplicationInfo().sourceDir), Updates.code(me), me.versionName, "Outra pessoa com a Winee",
+                        told -> line("Bluetooth, " + name + ": " + told + "."));
+                line(going ? "Enviando para " + name + ". A pessoa precisa aceitar na tela dela." : "Ainda estou enviando para outro celular.");
+            } catch (PackageManager.NameNotFoundException e) { line("Não consegui enviar."); }
+        });
+    }
+
     private void receive() {
-        if (!Updates.allowed(this)) { requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2); return; }
         android.bluetooth.BluetoothManager m = getSystemService(android.bluetooth.BluetoothManager.class);
         boolean on = m != null && m.getAdapter() != null && m.getAdapter().isEnabled();
-        line(on ? "Pronta para receber. Deixe esta tela aberta, perto da Winee Cérebro, e peça a " + owner + " para passar a atualização. Os dois celulares "
+        line(on ? "Pronta para receber. Deixe esta tela aberta, perto do outro celular, e peça a " + owner + ", ou a outra pessoa com a versão nova, para passar a atualização. Os dois celulares "
                 + "precisam estar pareados no Bluetooth." : "Ligue o Bluetooth deste celular para receber a atualização.");
     }
 
@@ -279,10 +304,12 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
         if (code == 2) {
-            if (!Updates.allowed(this)) line("Sem essa permissão eu não recebo atualizações por Bluetooth. Para mudar: Configurações, Aplicativos, Winee, Permissões.");
+            if (!Updates.allowed(this)) line("Sem essa permissão eu não passo nem recebo a Winee por Bluetooth. Para mudar: Configurações, Aplicativos, Winee, Permissões.");
             else {
                 if (updates == null && hub != null) updates = new Updates(this, this);
-                receive();
+                Runnable next = after;
+                after = null;
+                if (next != null) next.run();
             }
             return;
         }
@@ -353,6 +380,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
                 case "usage": Panels.usage(this, m.optJSONObject("usage")); break;
                 case "notes": notes(m.optJSONArray("pages")); break;
                 case "uninstall": uninstall(); break;
+                case "share": near(() -> share(m.optBoolean("update"))); break;
                 case "mic": mute(!m.optBoolean("on"), true); break;
                 case "remind": remind(m.optInt("id"), m.optJSONObject("args")); break;
                 case "note": line("Aviso: " + m.optString("text") + "."); break;
@@ -448,7 +476,6 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         gauge.setVisibility(ready ? View.VISIBLE : View.GONE);
         notes.setVisibility(side.getVisibility());
         alarms.setVisibility(side.getVisibility());
-        receive.setText("Receber versão nova");
         orb.show(!ready || muted || v == null ? Skin.now.off : speaking ? Skin.now.accent : Skin.now.ears, ready && (speaking || open && !muted), speaking);
         mic.setText(v == null ? "Permitir microfone" : muted ? "Ligar microfone" : "Desligar microfone");
         left.setText(link == Hub.Status.CHANGED ? "Resolver" : !ready ? "Endereço da central" : !naming.isEmpty() ? "Cancelar"

@@ -228,7 +228,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (code == 3) {
-            Log.add(r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED ? "Bluetooth liberado. Pode pedir de novo."
+            Log.add(r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED ? "Bluetooth liberado. Pode pedir ou tocar de novo."
                     : "Bluetooth não liberado. Para mudar: Configurações, Aplicativos, Winee, Permissões.");
             return;
         }
@@ -365,7 +365,22 @@ public class MainActivity extends Activity {
             names[i] = b.profiles.name(ids.get(i)) + (b.profiles.isAdmin(ids.get(i)) ? " (este aparelho)" : "")
                     + (b.profiles.hasPassword(ids.get(i)) ? "" : ": sem senha");
         dialog().setTitle("Perfis. Endereço da central: " + Link.address()).setNegativeButton("Fechar", null)
+                .setNeutralButton("Passar a Winee", (x, w) -> passOn())
                 .setItems(names, (x, i) -> profile(ids.get(i))).show();
+    }
+
+    /** The guest app, to a paired phone: the whole of it, or only the newer version. */
+    private void passOn() {
+        if (!Pass.allowed(this)) { requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 3); return; }
+        dialog().setTitle("Passar a Winee por Bluetooth").setNegativeButton("Cancelar", null)
+                .setItems(new String[]{"Instalar em um celular que ainda não tem", "Passar só a atualização"}, (x, i) -> Pass.ask(this, i == 1, (to, update) -> {
+                    BrainService b = brain();
+                    if (b == null || b.profiles == null) return;
+                    new Thread(() -> {
+                        String r = Near.send(b, to, update, false);
+                        Log.add(r.startsWith("ok") ? "Bluetooth: enviando para " + Pass.name(to) + ". A pessoa precisa aceitar na tela dela." : "Bluetooth: " + r.replace("failed: ", "") + ".");
+                    }).start();
+                })).show();
     }
 
     private void profile(String id) {

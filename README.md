@@ -34,7 +34,7 @@ O celular continua funcionando com o computador desligado.
 | **PIN falado** | Pedido antes de desligar o PC e de outras ações perigosas. Quem confere é o programa, não o modelo de voz |
 | **Memória no Obsidian** | Responde usando as notas sem ninguém pedir, e anota em páginas próprias. PC, notebook e celular se sincronizam |
 | **Perfis** | Outras pessoas usam a Winee no próprio Android, com nome, senha e memórias separadas. Tem notas, alarmes, timers e o comando "Winee Ative" / "Winee Desative". O aplicativo tem 93 KB e nenhum segredo: a conversa é aberta pelo Cérebro |
-| **Instalar e atualizar por Bluetooth** | O Cérebro passa o aplicativo para o Android de outra pessoa, que confirma na tela dela (falta testar entre dois celulares reais) |
+| **Instalar e atualizar por Bluetooth** | O Cérebro, ou qualquer celular que já tenha o aplicativo, passa a Winee ou só a atualização para outro Android. A pessoa confirma na tela dela (falta testar entre dois celulares reais) |
 | **Sempre ligada** | Reabre sozinha depois de travar ou de o celular reiniciar, com tela de descanso |
 
 <p>

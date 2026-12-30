@@ -1,6 +1,5 @@
 package com.winee.app;
 
-import android.Manifest;
 import android.app.PendingIntent;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
@@ -27,15 +26,13 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.UUID;
 
 /**
- * A newer version of this app, from a paired phone, while this one is on the screen.
+ * A newer version of this app, from a paired phone (the brain or any other with it), while this one is on the screen.
  * Only this same app, newer and signed with the same key, is ever offered to Android,
  * and the person says yes twice: here, before it comes, and to Android.
  */
 final class Updates {
-    private static final UUID WINEE = UUID.fromString("5b0d7c1e-3f52-4a86-9d2b-77696e656501");      // Near, in the brain
     private static final long MOST = 50_000_000;
 
     interface Screen {
@@ -56,9 +53,7 @@ final class Updates {
         new Thread(this::loop, "Updates").start();
     }
 
-    static boolean allowed(Context c) {
-        return Build.VERSION.SDK_INT < 31 || c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
-    }
+    static boolean allowed(Context c) { return Pass.allowed(c); }
 
     void close() {
         running = false;
@@ -72,7 +67,7 @@ final class Updates {
         while (running && bt != null) {
             try {
                 if (!allowed(context) || !bt.isEnabled()) { Thread.sleep(3000); continue; }
-                server = bt.listenUsingRfcommWithServiceRecord("Winee", WINEE);
+                server = bt.listenUsingRfcommWithServiceRecord("Winee", Pass.WINEE);
                 if (!running) { server.close(); return; }
                 try (BluetoothSocket s = server.accept()) {
                     server.close();
@@ -96,7 +91,7 @@ final class Updates {
 
     interface Check { boolean ok(File f) throws Exception; }
 
-    /** The other half of Near.deliver. Null when there is nothing to install. */
+    /** The other half of Pass.deliver. Null when there is nothing to install. */
     static File receive(InputStream in, OutputStream raw, File to, long code, String version, Screen screen, Check check) throws Exception {
         DataInputStream d = new DataInputStream(in);
         DataOutputStream out = new DataOutputStream(raw);
@@ -131,7 +126,7 @@ final class Updates {
     }
 
     @SuppressWarnings("deprecation")
-    private static long code(PackageInfo p) { return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode; }
+    static long code(PackageInfo p) { return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode; }
 
     @SuppressWarnings("deprecation")
     private static Signature[] signers(PackageInfo p) {

@@ -33,6 +33,7 @@ final class Store {
             {"identity", "preferences", "projects", "relationships", "wishes", "notes"};
     private static Store instance;
 
+    private final android.content.res.Resources res;
     private final File dir;
     private final File vault;
     final SharedPreferences prefs;
@@ -45,12 +46,23 @@ final class Store {
     }
 
     private Store(Context c) {
+        res = c.getResources();
         dir = c.getFilesDir();
         vault = new File(dir, "cerebro");
         vault.mkdirs();
         prefs = c.getSharedPreferences("winee", Context.MODE_PRIVATE);
         if (!prefs.contains("store_id"))
             prefs.edit().putString("store_id", UUID.randomUUID().toString()).apply();
+    }
+
+    /** A text that comes with the app. */
+    String raw(int id) throws IOException {
+        try (java.io.InputStream in = res.openRawResource(id)) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] k = new byte[8192];
+            for (int n; (n = in.read(k)) > 0; ) b.write(k, 0, n);
+            return b.toString("UTF-8");
+        }
     }
 
     // ── memory ──────────────────────────────────────────────────────────────

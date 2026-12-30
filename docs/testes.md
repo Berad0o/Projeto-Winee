@@ -29,6 +29,7 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 | Trocar quem ouve e quem fala entre PC, notebook (simulado no PC) e celular | Todas as trocas passaram, pedidas no celular e no notebook |
 | Mudar uma página em um computador, com os três ligados | Chegou ao outro em cerca de 2 segundos; apagada, foi para a lixeira e não voltou |
 | Envio de arquivo por Bluetooth (OBEX), contra um receptor simulado | Arquivo idêntico; recusa da pessoa e modelo que não aceita aplicativo são avisados |
+| Atualização de um aplicativo para outro, com conexão simulada no A32 | Arquivo idêntico; versão igual, recusa da pessoa e arquivo falso não são instalados |
 | Atualização do aplicativo, no A32, com conexão local no lugar do Bluetooth | Recusou uma cópia que não era mais nova e levou a nova até a confirmação do Android |
 
 ## Limites conhecidos

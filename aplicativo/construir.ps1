@@ -18,7 +18,7 @@ foreach ($d in 'classes', 'dex', 'gen', 'comum') {
 # O que é igual no Cérebro vem de lá, para nunca ficar diferente.
 $cerebro = @("$(Split-Path $app)\Winee Android", "$(Split-Path $app)\celular") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $utf8 = New-Object Text.UTF8Encoding $false
-foreach ($f in 'Wire', 'Ears', 'Orb', 'Echo', 'Skin', 'ModeButton', 'Panels', 'Reminders') {
+foreach ($f in 'Wire', 'Ears', 'Orb', 'Echo', 'Skin', 'ModeButton', 'Panels', 'Reminders', 'Pass') {
     $t = [IO.File]::ReadAllText("$cerebro\src\com\winee\brain\$f.java").Replace('package com.winee.brain;', 'package com.winee.app;')
     [IO.File]::WriteAllText("$out\comum\$f.java", $t, $utf8)
 }

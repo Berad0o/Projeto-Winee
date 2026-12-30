@@ -2,6 +2,11 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.6.2 e aplicativo 0.6.0 (30/12/2026)
+- Quem já tem a Winee no celular pode passá-la por Bluetooth a outro Android: o aplicativo inteiro ou só a atualização, pelo botão "Passar ou receber a Winee" ou por voz. A outra pessoa sempre confirma, e uma atualização só é aceita com a mesma assinatura e uma versão mais nova.
+- No Cérebro, o mesmo envio ganhou um botão, em Perfis.
+- Memória base mais completa: comandos, exemplos do que pedir, botões, privacidade e o que fazer quando algo não funciona.
+
 ## Cérebro 0.6.0 e PC 0.1.14 (30/12/2026)
 - "Winee On" e "Winee Off" passam por uma segunda conferência no próprio aparelho: o mesmo trecho é ouvido de novo com vocabulário livre, e só vale se ainda soar como o comando. Palavras parecidas ditas em uma conversa deixam de ligar o microfone.
 - "Para": no celular, quando alguém fala por cima dela, ela faz uma pausa curta para ouvir e continua de onde estava se não era com ela. "Winee, para" também é reconhecido.
