@@ -29,6 +29,7 @@ O celular é o centro: ele espera conexões na rede de casa (porta TCP 47631), e
 | `Store` | Ajustes, memórias e a cópia das notas |
 | `Switch` | Reconhece "Winee Ative" e "Winee Desative" ditos no celular de outra pessoa: o modelo inglês ouve o nome, o português o comando |
 | `Pass` | O envio por Bluetooth do aplicativo e das versões novas, igual no Cérebro e no aplicativo |
+| `News` | As notas de cada versão do aplicativo, escritas em `aplicativo/res/raw/novidades.txt` |
 | `Near` | O que o Cérebro envia: o aplicativo que ele leva dentro |
 | `Alive` | O vigia: reabre o aplicativo se ele fechar |
 | `BootReceiver` | Abre a Winee quando o celular reinicia |
@@ -58,6 +59,7 @@ O celular é o centro: ele espera conexões na rede de casa (porta TCP 47631), e
 - **Ligação:** cada quadro usa AES-256-GCM, com chave feita desse segredo e de números aleatórios dos dois lados.
 - **O que o celular pode pedir ao PC:** só uma lista fixa de ferramentas. Arquivos podem ser vistos, não alterados.
 - **Atualização por Bluetooth:** o aplicativo confere o nome, a versão e a assinatura antes de oferecer ao Android, e a pessoa confirma nos dois.
+- **Atualização pelo Wi-Fi:** vem do Cérebro já conhecido, pela ligação cifrada, com a mesma conferência de assinatura e versão.
 - **Painel web:** fechado por padrão. Abre só a pedido, só na rede de casa e com limite de tentativas.
 - **Chaves e memórias:** ficam apenas nos aparelhos, fora deste repositório.
 - **Limite conhecido:** a Winee pode dizer quem falou, mas isso não é uma tranca: uma gravação pode enganá-la. Quem estiver perto do microfone ligado ainda pode dar ordens.

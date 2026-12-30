@@ -38,7 +38,22 @@ public class Ring extends BroadcastReceiver {
     /** The button on the notification; and after a restart or an update, when Android forgot the alarms. */
     @Override public void onReceive(Context c, Intent i) {
         if (STOP.equals(i.getAction())) c.getSystemService(NotificationManager.class).cancel(i.getIntExtra("id", 0));
-        else Reminders.arm(c);
+        else {
+            Reminders.arm(c);
+            if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) updated(c);
+        }
+    }
+
+    /** Updating closes the app: this is the way back to it, and to what changed. */
+    private static void updated(Context c) {
+        NotificationManager m = c.getSystemService(NotificationManager.class);
+        m.createNotificationChannel(new NotificationChannel(SOFT, "Lembretes", NotificationManager.IMPORTANCE_HIGH));
+        String v;
+        try { v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { return; }
+        if (allowed(c) && !v.equals(prefs(c).getString("seen", ""))) m.notify(99, new Notification.Builder(c, SOFT).setSmallIcon(R.drawable.ic_mic).setAutoCancel(true)
+                .setContentTitle("Winee atualizada").setContentText("Versão " + v + ". Toque para ver o que mudou.")
+                .setContentIntent(PendingIntent.getActivity(c, 5, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build());
     }
 
     static boolean allowed(Context c) { return c.getSystemService(NotificationManager.class).areNotificationsEnabled(); }

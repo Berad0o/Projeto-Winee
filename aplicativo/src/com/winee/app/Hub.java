@@ -140,7 +140,7 @@ final class Hub {
             byte[] lasting = Wire.unhex(k), once = Wire.unhex(a.getString("e"));
             w.key = Wire.sessionKey(Wire.agree(mine.getPrivate(), lasting), Wire.agree(mine.getPrivate(), once),
                     n, Wire.unhex(a.getString("n")), pub, lasting, once);
-            w.send(new JSONObject().put("t", "hello").put("token", prefs.getString("token", "")).put("version", version));
+            w.send(new JSONObject().put("t", "hello").put("token", prefs.getString("token", "")).put("version", version).put("wifi", 1));
             JSONObject first = w.receive(1 << 20);          // it could read us and we it: it holds that key
             prefs.edit().putString("central", k).putString("address", host).apply();
             s.setSoTimeout(45_000);

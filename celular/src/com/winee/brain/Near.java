@@ -52,12 +52,34 @@ final class Near {
                 + "enviando e que a pessoa precisa aceitar na tela do celular dela; o aplicativo avisa você quando acabar";
     }
 
-    private static File apk(Context c) {
-        File f = new File(c.getCacheDir(), "Winee-Celular.apk");
-        try (InputStream in = c.getAssets().open("Winee-Celular.apk"); OutputStream out = new FileOutputStream(f)) {
-            byte[] b = new byte[16384];
-            for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+    /** Out of this app, once for each time it is installed: a copy being sent is never written over. */
+    static synchronized File apk(Context c) {
+        try {
+            long when = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime;
+            File f = new File(c.getCacheDir(), "celular-" + when + ".apk"), half = new File(c.getCacheDir(), "celular.tmp");
+            if (f.exists()) return f;
+            File[] old = c.getCacheDir().listFiles((d, name) -> name.matches("(celular-.*|Winee-Celular)\\.apk"));
+            try (InputStream in = c.getAssets().open("Winee-Celular.apk"); OutputStream out = new FileOutputStream(half)) {
+                byte[] b = new byte[16384];
+                for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+            }
+            if (!half.renameTo(f)) return null;
+            if (old != null) for (File o : old) o.delete();
             return f;
-        } catch (IOException e) { return null; }
+        } catch (IOException | android.content.pm.PackageManager.NameNotFoundException e) { return null; }
+    }
+
+    static PackageInfo carried(Context c) {
+        File f = apk(c);
+        return f == null ? null : c.getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
+    }
+
+    static String news(Context c, String after, String last) {
+        try (InputStream in = c.getAssets().open("novidades.txt")) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] k = new byte[8192];
+            for (int n; (n = in.read(k)) > 0; ) b.write(k, 0, n);
+            return News.between(b.toString("UTF-8"), after, last);
+        } catch (IOException e) { return ""; }
     }
 }

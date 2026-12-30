@@ -2,8 +2,13 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.7.0 e aplicativo 0.7.0 (30/12/2026)
+- Atualização pelo Wi-Fi: a pessoa pergunta se há versão nova, a Winee confere no Cérebro, diz a versão e o que muda, e só atualiza depois do sim. Também por botão. O arquivo vem pela ligação cifrada e só é aceito com a mesma assinatura e uma versão mais nova.
+- Notas da atualização: na primeira abertura da versão nova, a tela conta o que mudou.
+- As permissões de microfone, notificações e Bluetooth são pedidas juntas, antes de criar o perfil, com a explicação de cada uma.
+
 ## Cérebro 0.6.2 e aplicativo 0.6.0 (30/12/2026)
-- Quem já tem a Winee no celular pode passá-la por Bluetooth a outro Android: o aplicativo inteiro ou só a atualização, pelo botão "Passar ou receber a Winee" ou por voz. A outra pessoa sempre confirma, e uma atualização só é aceita com a mesma assinatura e uma versão mais nova.
+- Quem já tem a Winee no celular pode passá-la por Bluetooth a outro Android: o aplicativo inteiro ou só a atualização, pelo botão "Passar ou receber a Winee" (hoje "Atualizar ou passar a Winee") ou por voz. A outra pessoa sempre confirma, e uma atualização só é aceita com a mesma assinatura e uma versão mais nova.
 - No Cérebro, o mesmo envio ganhou um botão, em Perfis.
 - Memória base mais completa: comandos, exemplos do que pedir, botões, privacidade e o que fazer quando algo não funciona.
 

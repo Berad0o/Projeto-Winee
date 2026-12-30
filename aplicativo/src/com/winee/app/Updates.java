@@ -74,11 +74,11 @@ final class Updates {
                     talking = s;
                     PackageInfo me = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
                     File f = receive(s.getInputStream(), s.getOutputStream(), new File(context.getCacheDir(), "nova.apk"),
-                            code(me), me.versionName, screen, this::ours);
+                            code(me), me.versionName, screen, x -> ours(context, x));
                     if (f == null) continue;
                     if (!context.getPackageManager().canRequestPackageInstalls()) screen.line("Na primeira vez, o Android pede para permitir que a Winee instale "
                             + "atualizações: toque em Configurações, ligue a permissão, volte e toque em Instalar.");
-                    install(f);
+                    install(context, f);
                 } finally { talking = null; }
             } catch (InterruptedException e) { return; }
             catch (Exception e) {
@@ -102,7 +102,7 @@ final class Updates {
         String wanted = offer.optString("version").replaceAll("[^\\d.]", ""), owner = offer.optString("owner").replaceAll("[\\p{Cntrl}]", " ");
         if (left <= 0 || left > MOST) throw new IOException("tamanho " + left);
         boolean yes = screen.accepts((owner.isEmpty() ? "A central" : owner.length() > 40 ? owner.substring(0, 40) : owner) + " quer passar a versão " + wanted + " da Winee para "
-                + "este celular, no lugar da " + version + ". O Android ainda vai pedir a sua confirmação.");
+                + "este celular, no lugar da " + version + ". O Android ainda pode pedir a sua confirmação.");
         out.writeUTF(yes ? "sim" : "nao");
         out.flush();
         if (!yes) return null;
@@ -135,7 +135,7 @@ final class Updates {
     }
 
     @SuppressWarnings("deprecation")
-    boolean ours(File f) throws Exception {
+    static boolean ours(Context context, File f) throws Exception {
         PackageManager pm = context.getPackageManager();
         int with = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         PackageInfo it = pm.getPackageArchiveInfo(f.getPath(), with), me = pm.getPackageInfo(context.getPackageName(), with);
@@ -144,10 +144,12 @@ final class Updates {
         return a != null && b != null && a.length > 0 && new HashSet<>(Arrays.asList(a)).equals(new HashSet<>(Arrays.asList(b)));
     }
 
-    private void install(File f) throws IOException {
+    /** Android asks, unless it takes the person's yes to us as enough (from 12 on, and only for an app updating itself). */
+    static void install(Context context, File f) throws IOException {
         PackageInstaller all = context.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         p.setAppPackageName(context.getPackageName());
+        if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         int id = all.createSession(p);
         try (PackageInstaller.Session s = all.openSession(id)) {
             try (InputStream in = new FileInputStream(f); OutputStream out = s.openWrite("winee", 0, f.length())) {

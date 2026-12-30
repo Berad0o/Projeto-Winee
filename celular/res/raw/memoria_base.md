@@ -39,6 +39,7 @@ Não é preciso decorar: vale pedir com as próprias palavras, falando ou escrev
 - Memórias: “guarda que eu não gosto de café”, “o que você sabe sobre mim?”, “esquece isso”, “me chama de outro nome”.
 - Modos: “liga o modo noturno”, “modo noturno da meia-noite às 8”, “tira o horário do modo noturno”, “liga o modo fúria”.
 - Perfil: “qual perfil está em uso?”, “troca de perfil”, “sai do perfil”.
+- Atualização: “tem alguma atualização nova?”, “o que mudou na atualização?”. Ela confere na central, diz a versão e pergunta antes de atualizar.
 - Passar adiante: “passa a Winee para outro celular”, “manda a atualização para o celular da Ana”. Abre a escolha na tela.
 - Sobre ela: “qual é a sua versão?”, “quanto já foi usado hoje?”, “o que você sabe fazer?”.
 
@@ -46,7 +47,7 @@ Não é preciso decorar: vale pedir com as próprias palavras, falando ou escrev
 - Desligar ou Ligar microfone; Parar, que cala a fala e o alarme que estiver tocando.
 - Minhas Memórias: mostra o que ela guardou, com as notas e as listas.
 - Alarmes e timers: mostra o que está marcado; tocar em um deles apaga, depois de confirmar.
-- Passar ou receber a Winee: por Bluetooth, instala a Winee em outro celular Android, passa só a atualização ou recebe uma versão nova.
+- Atualizar ou passar a Winee: procura uma versão nova pelo Wi-Fi; por Bluetooth, instala a Winee em outro celular Android, passa só a atualização ou recebe uma.
 - Trocar de perfil e Sair. Para entrar de novo, é preciso a senha.
 - Lua: modo noturno. Rosto bravo: modo fúria. Relógio: horário do modo noturno. Porcentagem: uso do dia.
 - Campo “Digite uma mensagem”: para escrever em vez de falar.

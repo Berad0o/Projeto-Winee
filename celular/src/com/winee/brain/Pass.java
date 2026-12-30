@@ -101,8 +101,8 @@ final class Pass {
             } catch (Told e) { end = "não deu certo: " + e.getMessage(); }
             catch (Exception e) {
                 android.util.Log.i("Winee", "bluetooth: " + e);
-                end = "não deu certo: " + (update ? "a Winee de lá não respondeu. Ela precisa estar aberta na tela, com o Bluetooth já permitido no botão Passar ou "
-                        + "receber, e os celulares perto um do outro. Se a de lá for anterior à 0.3.0, é preciso instalar de novo por cima"
+                end = "não deu certo: " + (update ? "a Winee de lá não respondeu. Ela precisa estar aberta na tela, com o Bluetooth já permitido no botão Atualizar ou "
+                        + "passar, e os celulares perto um do outro. Se a de lá for anterior à 0.3.0, é preciso instalar de novo por cima"
                         : "não consegui falar com ele. O Bluetooth de lá precisa estar ligado, e os celulares perto um do outro");
             } finally { busy.set(false); }
             told.accept(end);

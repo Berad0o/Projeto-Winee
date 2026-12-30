@@ -43,7 +43,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     private Updates updates;
     private Hub.Status link = Hub.Status.SEARCHING;
     private String profile = "", naming = "", calling = "", owner = "o administrador";
-    private boolean known, muted, asked, answered;                  // known: the brain said who is logged in
+    private boolean known, muted, asked, asking, answered;                  // known: the brain said who is logged in
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -86,7 +86,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         row = row(root);
         notes = button(row, "Minhas Memórias", v -> { if (hub != null) hub.send("notes"); });
         alarms = button(row, "Alarmes e timers", v -> alarms());
-        receive = button(row, "Passar ou receber a Winee", v -> bluetooth());
+        receive = button(row, "Atualizar ou passar a Winee", v -> bluetooth());
         row = row(root);
         left = button(row, "", v -> left());
         right = button(row, "", v -> right());
@@ -155,7 +155,8 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         if (welcome != null && welcome.isShowing()) return;
         welcome = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Instalação da Winee")
                 .setMessage("A Winee é uma assistente de voz. Ela usa o microfone e só funciona no mesmo Wi-Fi da central, a Winee Cérebro.\n\n"
-                        + "Deseja prosseguir com a instalação?\n\nSe não quiser, o Android pede a sua confirmação e remove o aplicativo. O arquivo "
+                        + "Deseja prosseguir com a instalação? Em seguida, o Android pede as permissões: microfone, para ouvir você; notificações, para os alarmes "
+                        + "tocarem; e dispositivos por perto, para passar a Winee por Bluetooth.\n\nSe não quiser, o Android pede a sua confirmação e remove o aplicativo. O arquivo "
                         + "Winee-Celular.apk continua onde foi recebido, e você pode apagá-lo.")
                 .setCancelable(false).setPositiveButton("Sim", (d, w) -> {
                     prefs.edit().putBoolean("accepted", true).apply();
@@ -164,10 +165,16 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     }
 
     private void begin() {
+        news();
         known = false;
         link = Hub.Status.SEARCHING;
         if (allowed()) voice();
-        else if (!asked) { asked = true; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1); }
+        java.util.List<String> want = missing();
+        if (!asked && !want.isEmpty() && (!allowed() || !prefs.getBoolean("asked_all", false))) {
+            asked = asking = true;
+            prefs.edit().putBoolean("asked_all", true).apply();
+            requestPermissions(want.toArray(new String[0]), 1);
+        }
         hub = new Hub(prefs, version(), this);
         Updates.Result.screen = this;
         Ring.screen = this::line;
@@ -247,8 +254,11 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
     }
 
     private void bluetooth() {
-        dialog("Winee por Bluetooth", null).setItems(new String[]{"Instalar em outro celular", "Passar só a atualização", "Receber uma versão nova"}, (d, i) ->
-                near(i == 2 ? this::receive : () -> share(i == 1))).show();
+        dialog("Atualizar ou passar a Winee", null).setItems(new String[]{"Procurar atualização pelo Wi-Fi", "Instalar em outro celular", "Passar só a atualização", "Receber por Bluetooth"}, (d, i) -> {
+            if (i > 0) near(i == 3 ? this::receive : () -> share(i == 2));
+            else if (link != Hub.Status.CONNECTED || hub == null) line("Para procurar atualização, conecte este celular ao Wi-Fi da Winee Cérebro.");
+            else hub.send("update");
+        }).show();
     }
 
     /** This same app, as it is installed here. The other person accepts it there, and Android asks them too. */
@@ -262,6 +272,57 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
                 line(going ? "Enviando para " + name + ". A pessoa precisa aceitar na tela dela." : "Ainda estou enviando para outro celular.");
             } catch (PackageManager.NameNotFoundException e) { line("Não consegui enviar."); }
         });
+    }
+
+    /** What the brain has, after the button. */
+    private void offer(String version, String notes) {
+        if (version.isEmpty()) { line("Você já tem a versão mais nova, a " + version() + "."); return; }
+        dialog("Atualização " + version, "Este celular tem a versão " + version() + ".\n\nO que muda:\n" + notes).setNegativeButton("Agora não", null)
+                .setPositiveButton("Atualizar", (d, w) -> { if (hub != null) hub.send("update", "get", "1"); line("Baixando a atualização..."); }).show();
+    }
+
+    /** The new version came: checked like one that comes by Bluetooth, and installed once she has finished talking. */
+    private void take(JSONObject m) {
+        Hub h = hub;
+        new Thread(() -> {
+            String r;
+            java.io.File f = new java.io.File(getCacheDir(), "wifi.apk");
+            try {
+                try (java.io.OutputStream out = new java.io.FileOutputStream(f)) { out.write(Base64.decode(m.optString("d"), 0)); }
+                r = Updates.ours(this, f) ? "ok: a versão " + m.optString("version") + " chegou a este celular e será instalada em segundos. Diga em uma frase que o aplicativo vai fechar, "
+                        + "que o Android pode pedir para confirmar, e que ao abrir de novo a tela mostra o que mudou" : "failed: o arquivo não é uma versão mais nova e verdadeira da Winee";
+            } catch (Exception e) { r = "failed: não consegui guardar o arquivo"; }
+            if (h != null) h.send("reminded", "id", m.optString("id"), "r", r);
+            if (!r.startsWith("ok")) { f.delete(); line("Não atualizei: " + r.substring(8) + "."); return; }
+            try {
+                Voice v = voice;
+                long start = System.currentTimeMillis(), quiet = start;
+                while (v != null && v.live && System.currentTimeMillis() - start < 15_000 && System.currentTimeMillis() - quiet < 4000) {
+                    if (v.speaking()) quiet = System.currentTimeMillis() - 2500;
+                    Thread.sleep(200);
+                }
+                if (!getPackageManager().canRequestPackageInstalls()) line("Na primeira vez, o Android pede para permitir que a Winee instale atualizações: toque em "
+                        + "Configurações, ligue a permissão, volte e toque em Instalar.");
+                Updates.install(this, f);
+            } catch (Exception e) { line("Não consegui instalar a atualização."); }
+        }, "Update").start();
+    }
+
+    /** The first time a new version is opened. Nobody who just installed it is told what changed. */
+    private void news() {
+        String now = version(), seen = prefs.getString("seen", "");
+        if (seen.equals(now)) return;
+        prefs.edit().putString("seen", now).apply();
+        if (seen.isEmpty() && !prefs.contains("central")) return;
+        String t = "";
+        try (java.io.InputStream in = getResources().openRawResource(R.raw.novidades)) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] k = new byte[4096];
+            for (int n; (n = in.read(k)) > 0; ) b.write(k, 0, n);
+            t = News.between(b.toString("UTF-8"), seen, now);
+        } catch (java.io.IOException ignored) { }
+        if (!t.isEmpty()) new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Winee atualizada: versão " + now)
+                .setMessage("O que mudou:\n" + t).setPositiveButton("Entendi", null).show();
     }
 
     private void receive() {
@@ -282,6 +343,16 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
         Boolean yes = said.poll(90, java.util.concurrent.TimeUnit.SECONDS);
         if (yes == null) ui.post(() -> { if (d[0] != null && d[0].isShowing()) d[0].dismiss(); });
         return yes != null && yes;
+    }
+
+    /** All at once, before the profile: Android shows them one after the other. */
+    private java.util.List<String> missing() {
+        java.util.List<String> all = new java.util.ArrayList<>();
+        all.add(Manifest.permission.RECORD_AUDIO);
+        if (android.os.Build.VERSION.SDK_INT >= 33) all.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (android.os.Build.VERSION.SDK_INT >= 31) all.add(Manifest.permission.BLUETOOTH_CONNECT);
+        all.removeIf(p -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED);
+        return all;
     }
 
     private boolean allowed() { return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
@@ -318,6 +389,14 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
             return;
         }
         answered = true;
+        asking = false;
+        java.util.List<String> no = missing(), now = java.util.Arrays.asList(p);
+        if (now.contains(Manifest.permission.POST_NOTIFICATIONS) && no.contains(Manifest.permission.POST_NOTIFICATIONS))
+            line("Sem as notificações, os alarmes e lembretes não tocam. Para mudar: Configurações, Aplicativos, Winee, Notificações.");
+        if (now.contains(Manifest.permission.BLUETOOTH_CONNECT)) {
+            if (no.contains(Manifest.permission.BLUETOOTH_CONNECT)) line("Sem o Bluetooth, dá para usar e atualizar a Winee pelo Wi-Fi, mas não passar para outro celular.");
+            else if (updates == null && hub != null) updates = new Updates(this, this);
+        }
         if (allowed()) { if (hub != null) voice(); }
         else {
             prefs.edit().putBoolean("refused", true).apply();
@@ -380,6 +459,8 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
                 case "usage": Panels.usage(this, m.optJSONObject("usage")); break;
                 case "notes": notes(m.optJSONArray("pages")); break;
                 case "uninstall": uninstall(); break;
+                case "update": offer(m.optString("version"), m.optString("notes")); break;
+                case "apk": take(m); break;
                 case "share": near(() -> share(m.optBoolean("update"))); break;
                 case "mic": mute(!m.optBoolean("on"), true); break;
                 case "remind": remind(m.optInt("id"), m.optJSONObject("args")); break;
@@ -403,7 +484,7 @@ public class MainActivity extends Activity implements Hub.Screen, Updates.Screen
 
     /** Once the microphone was answered for: her voice would otherwise talk over Android's question. */
     private void introduce() {
-        if (known && profile.isEmpty() && hub != null && (allowed() || answered)) hub.send("begin");
+        if (known && !asking && profile.isEmpty() && hub != null && (allowed() || answered)) hub.send("begin");
     }
 
     // ── the buttons ─────────────────────────────────────────────────────────

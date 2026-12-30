@@ -45,7 +45,10 @@ New-Item -ItemType Directory "$out\pkg\assets\modelo-voz" -Force | Out-Null
 Copy-Item "$fer\libs\sherpa\voz.onnx" "$out\pkg\assets\modelo-voz"
 # O aplicativo dos outros celulares vai junto, para o Cérebro passar por Bluetooth. Monte aquele antes deste.
 $outro = @("$claude\Winee Celular\Winee-Celular.apk", "$claude\aplicativo\Winee-Celular.apk") | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($outro) { Copy-Item $outro "$out\pkg\assets\Winee-Celular.apk" } else { 'Aviso: sem o Winee-Celular.apk, este Cérebro não instala a Winee em outros celulares.' }
+if ($outro) {
+    Copy-Item $outro "$out\pkg\assets\Winee-Celular.apk"
+    Copy-Item (Join-Path (Split-Path $outro) 'res\raw\novidades.txt') "$out\pkg\assets"      # as notas da atualização
+} else { 'Aviso: sem o Winee-Celular.apk, este Cérebro não instala a Winee em outros celulares.' }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::Open("$out\base.apk", 'Update')
 try {

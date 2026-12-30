@@ -140,6 +140,43 @@ final class Guests {
         private boolean admin() { return profile != null && profiles.isAdmin(profile); }
 
         /** From 0.5 on their app has alarms and "Winee Ative". */
+        // ── the newer version, over the same Wi-Fi ──────────────────────────
+
+        private boolean wifi, offered;                    // that app takes it this way; and the person was told of it
+
+        /** The version this brain carries, when it is newer than the one there; or nothing. */
+        private String newest() {
+            android.content.pm.PackageInfo i = Near.carried(brain);
+            return i != null && version.matches("\\d+(\\.\\d+)+") && News.compare(i.versionName, version) > 0 ? i.versionName : "";
+        }
+
+        private String update(String action) throws Exception {
+            String v = newest();
+            if (action.equals("novidades")) {
+                String n = Near.news(brain, "", version);
+                return n.isEmpty() ? "ok: não há notas da versão " + version : "ok: o que mudou na versão " + version + ", a que está em uso. Conte com suas palavras, curto:\n" + n;
+            }
+            if (v.isEmpty()) return "ok: não há atualização; a versão " + version + ", a deste celular, é a mais nova";
+            if (!wifi) return "ok: há a versão " + v + ", mas a deste celular (" + version + ") só atualiza por Bluetooth: a pessoa abre o botão de receber versão nova "
+                    + "na tela e pede a " + profiles.owner() + " para passar. Da próxima vez será pelo Wi-Fi";
+            if (action.equals("instalar")) {
+                if (!offered) return "failed: antes chame com action=ver, diga a versão e pergunte se a pessoa quer";
+                return install(v);
+            }
+            offered = true;
+            return "ok: há uma atualização, da versão " + version + " para a " + v + ". Diga isso, resuma o que muda em uma ou duas frases e pergunte se a pessoa quer atualizar "
+                    + "agora. Só chame com action=instalar depois de um sim. O que muda:\n" + Near.news(brain, version, v);
+        }
+
+        private String install(String v) throws Exception {
+            java.io.File f = Near.apk(brain);
+            byte[] all = f == null ? new byte[0] : java.nio.file.Files.readAllBytes(f.toPath());
+            if (all.length == 0 || all.length > 700_000) return "failed: a central não conseguiu preparar o arquivo";      // their side takes frames of 1 MB
+            String r = ask(new JSONObject().put("t", "apk").put("version", v).put("d", Base64.encodeToString(all, Base64.NO_WRAP)), 20);
+            Log.add("Atualização " + v + " para um celular: " + (r.startsWith("ok") ? "entregue." : r.replace("failed: ", "") + "."));
+            return r;
+        }
+
         private boolean shares() { return version.matches("(0\\.([6-9]|\\d{2,})|[1-9]\\d*)\\..*"); }
 
         private boolean newer() { return version.matches("(0\\.([5-9]|\\d{2,})|[1-9]\\d*)\\..*"); }
@@ -158,12 +195,18 @@ final class Guests {
 
         private String remind(JSONObject a) throws Exception {
             if (!newer()) return "failed: esta versão do aplicativo ainda não tem alarmes; falta receber a atualização de " + profiles.owner();
-            String n = "" + ++asks;
+            return ask(new JSONObject().put("t", "remind").put("args", a), 6);
+        }
+
+        /** Something only that phone can do, and what it answers. */
+        private String ask(JSONObject m, int seconds) throws Exception {
+            String n;
+            synchronized (asked) { n = "" + ++asks; }
             java.util.concurrent.CompletableFuture<String> r = new java.util.concurrent.CompletableFuture<>();
             asked.put(n, r);
             try {
-                tell(new JSONObject().put("t", "remind").put("id", n).put("args", a));
-                return r.get(6, java.util.concurrent.TimeUnit.SECONDS);
+                tell(m.put("id", n));
+                return r.get(seconds, java.util.concurrent.TimeUnit.SECONDS);
             } catch (java.util.concurrent.TimeoutException e) { return "failed: o celular da pessoa não respondeu"; }
             finally { asked.remove(n); }
         }
@@ -204,6 +247,7 @@ final class Guests {
 
         void run(JSONObject hello) throws Exception {
             if (hello.optString("version").matches("[\\d.]{1,12}")) version = hello.optString("version");
+            wifi = hello.optInt("wifi") > 0;
             profile = profiles.byToken(hello.optString("token"));
             if (profile != null) { token = hello.optString("token"); Log.add("Perfil " + profiles.name(profile) + " conectado."); }
             state();
@@ -266,6 +310,17 @@ final class Guests {
                     if (profile != null && from < 1440 && to < 1440 && from != to || from < 0) modes().auto(from, to);
                     stale = true;
                     state();
+                    break;
+                }
+                case "update": {                           // by touch: the screen shows what is new and asks
+                    if (m.optString("get").equals("1")) {
+                        if (newest().isEmpty() || !offered) break;
+                        work.execute(() -> { try { install(newest()); } catch (Exception e) { note("não consegui passar a atualização"); } });
+                        break;
+                    }
+                    String v = newest();
+                    offered = !v.isEmpty();
+                    tell(new JSONObject().put("t", "update").put("version", v).put("notes", v.isEmpty() ? "" : Near.news(brain, version, v)));
                     break;
                 }
                 case "usage": tell(new JSONObject().put("t", "usage").put("usage", admin() ? brain.usage.forOwner(profiles)
@@ -567,6 +622,8 @@ final class Guests {
                     + "para desinstalar ou remover a Winee ou o aplicativo; nunca por ela querer parar a conversa ou sair do perfil. O Android ainda pergunta antes."));
             a.put(Tools.fn("desligar_microfone", "Desliga o microfone deste celular. Use quando a pessoa disser só 'Winee Desative' ou pedir para você se mutar ou "
                     + "parar de ouvir. Nunca por conta própria."));
+            if (profile != null) a.put(Tools.fn("atualizacao", "Atualização deste aplicativo. 'Tem alguma atualização nova?', 'se atualiza', 'o que mudou na atualização?'. Sempre confira "
+                    + "aqui; nunca responda de memória.", "action", "ver (há versão mais nova?) | instalar (só depois de você dizer a versão, perguntar e a pessoa aceitar) | novidades (o que mudou na versão em uso)"));
             if (profile != null && shares()) a.put(Tools.fn("passar_winee", "Abre na tela deste celular a escolha para passar a Winee por Bluetooth a outro celular Android: o "
                     + "aplicativo inteiro ou só a atualização. 'Passa a Winee para o celular do João', 'manda a atualização para ela'. Só quando pedirem.",
                     "o_que", "instalar (o outro ainda não tem) | atualizar (já tem, aberta na tela)"));
@@ -625,6 +682,7 @@ final class Guests {
                 microphone(false);
                 return "ok";
             }
+            if (name.equals("atualizacao") && id != null) return update(a.optString("action", "ver"));
             if (name.equals("passar_winee") && id != null) {
                 if (!shares()) return "failed: esta versão do aplicativo ainda não passa a Winee adiante; falta receber a atualização";
                 tell(new JSONObject().put("t", "share").put("update", a.optString("o_que").equals("atualizar")));

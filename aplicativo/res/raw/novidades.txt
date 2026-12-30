@@ -1,0 +1,10 @@
+0.7.0
+- Atualização pelo Wi-Fi: pergunte “tem alguma atualização nova?”. A Winee confere, diz a versão e, se você quiser, atualiza sem Bluetooth.
+- Notas da atualização: depois de atualizar, esta tela conta o que mudou. Para ouvir de novo, pergunte “o que mudou na atualização?”.
+- As permissões de microfone, notificações e Bluetooth são pedidas juntas, logo no começo.
+0.6.0
+- Passe a Winee, ou só a atualização, para outro celular por Bluetooth, no botão Atualizar ou passar a Winee.
+- A Winee sabe explicar os próprios comandos, os botões e o que fazer quando algo não funciona. Pergunte “quais são os seus comandos?”.
+0.5.0
+- Notas, alarmes, timers e lembretes, que tocam mesmo com o aplicativo fechado.
+- “Winee Ative” e “Winee Desative” ligam e desligam o microfone por voz.
