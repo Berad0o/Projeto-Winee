@@ -2,6 +2,9 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.7.2 (30/12/2026)
+- Corrigido: com a internet compartilhada por Bluetooth, o endereço mostrado em Perfis e usado no código de parear era o do Bluetooth. Agora o do Wi-Fi vem primeiro.
+
 ## Cérebro 0.7.1 e aplicativo 0.7.1 (30/12/2026)
 - O limite de 70% das outras pessoas foi retirado por enquanto: ela conversa até o Gemini recusar, e o Cérebro anota quanto tinha sido usado, para conhecer o limite real.
 - Corrigido no aplicativo: o texto digitado se perdia na senha do perfil, ao abrir o teclado, e quando chegava uma resposta.

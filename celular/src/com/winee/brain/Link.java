@@ -359,10 +359,17 @@ final class Link {
 
     // ── the network ─────────────────────────────────────────────────────────
 
+    /** The Wi-Fi's first; the little networks that Bluetooth and the cable make come last: nobody else is on them. */
+    private static int far(NetworkInterface n) {
+        return n.getName().startsWith("wlan") ? 0 : n.getName().matches("(bt-pan|bnep|rndis|usb|ncm|p2p).*") ? 2 : 1;
+    }
+
     static JSONArray addresses() {
         JSONArray out = new JSONArray();
         try {
-            for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces()))
+            java.util.List<NetworkInterface> all = Collections.list(NetworkInterface.getNetworkInterfaces());
+            all.sort(java.util.Comparator.comparingInt(Link::far));
+            for (NetworkInterface n : all)
                 if (n.isUp() && !n.isLoopback())
                     for (InetAddress a : Collections.list(n.getInetAddresses()))
                         if (a instanceof Inet4Address) out.put(a.getHostAddress());
