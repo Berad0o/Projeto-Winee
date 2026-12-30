@@ -8,6 +8,10 @@ herself and more is heard than what is usually left of her, or when it is far mo
 listened to as well, but believed only with someone talking over her.
 Nothing leaves the computer, and it runs only while she speaks. It does not depend
 on the microphone being on: like "Winee On", it is always heard.
+
+When she cannot be heard by this microphone (headphones), or speaks through another
+device, there is no echo of ours to weigh the word against: heard is enough. Whoever is
+speaking knows if the word was her own.
 """
 from __future__ import annotations
 
@@ -23,7 +27,8 @@ from typing import Callable
 _ROOT = Path(__file__).resolve().parent.parent / "voz_local"
 _MODEL = _ROOT / "modelo" / "vosk-model-small-pt-0.3"
 _WORDS = ("para", "parar")
-_GRAMMAR = json.dumps([*_WORDS, "[unk]"])
+# "Winee, para", as this model hears it.
+_GRAMMAR = json.dumps([*_WORDS, "oi ni para", "vinho para", "vim para", "rainha para", "[unk]"])
 # Her own word reaches the microphone this many seconds after it was handed to
 # the speakers. A little before, too: each side is judged in steps.
 _BEFORE, _AFTER = 0.3, 1.2
@@ -57,7 +62,7 @@ class StopWord:
 
     def hers(self) -> bool:
         """She said one just now: another device that heard "para" heard her."""
-        return time.monotonic() - self._hers_at < 2.0
+        return time.monotonic() - self._hers_at < 3.0
 
     def start(self) -> bool:
         """Load the model (about a second). Never raises."""
@@ -86,9 +91,9 @@ class StopWord:
             except queue.Full:
                 pass
 
-    def feed_mic(self, block) -> None:
-        """16 kHz int16, from the audio callback: only queued."""
-        self._put("mic", block[:, 0].copy() if block.ndim > 1 else block.copy())
+    def feed_mic(self, block, alone: bool = False) -> None:
+        """16 kHz int16, from the audio callback: only queued. alone: what plays here is not in it."""
+        self._put("alone" if alone else "mic", block[:, 0].copy() if block.ndim > 1 else block.copy())
 
     def feed_out(self, pcm: bytes) -> None:
         """24 kHz int16, as it is handed to the speakers."""
@@ -122,6 +127,11 @@ class StopWord:
                     align.played(at, sound.astype(float))
                     if out.hear(sound.tobytes()):
                         self._hers_at = at
+                    continue
+                if kind == "alone":
+                    if raw.hear(sound.astype(np.int16).tobytes()):
+                        mic = raw = out = None
+                        self._on_stop()
                     continue
                 age += 1
                 learned += 1

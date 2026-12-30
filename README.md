@@ -21,6 +21,7 @@ O celular continua funcionando com o computador desligado.
 |---|---|
 | **"Winee On" / "Winee Off"** | Liga e desliga o microfone por voz. Com ele desligado, a escuta é feita no próprio aparelho e nada é enviado à internet |
 | **"Para!"** | Interrompe a resposta no meio, sem confundir com o "para" que ela mesma diz (em melhoria: por cima da voz dela, ainda falha com frequência) |
+| **Reconhecer quem fala** | Aprende uma voz com cinco frases e diz quem falou. Tudo no celular, sem internet; não serve como senha |
 | **Controle do PC pelo celular** | Abre programas, sites e abas, mexe em janelas e volume, mesmo com o microfone do PC desligado |
 | **YouTube Music** | Usa os botões da página já aberta no navegador e confere se a ação aconteceu |
 | **Escolha de quem ouve e quem fala** | PC, notebook, celular ou todos, por voz, sem duas respostas ao mesmo tempo |
@@ -74,7 +75,7 @@ Os principais resultados, medidos no A32 real e no PC, com os limites conhecidos
 
 ## Tecnologias
 
-Python 3, PyQt6, Java (Android SDK, sem Android Studio), Gemini Live API, Vosk, WebSocket, sockets TCP, AES-GCM, UI Automation do Windows, PowerShell e ADB.
+Python 3, PyQt6, Java (Android SDK, sem Android Studio), Gemini Live API, Vosk, sherpa-onnx, WebSocket, sockets TCP, AES-GCM, UI Automation do Windows, PowerShell e ADB.
 
 ## Organização
 

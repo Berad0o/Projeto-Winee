@@ -2,6 +2,12 @@
 
 PC e celular têm números de versão próprios.
 
+## Cérebro 0.6.0 e PC 0.1.14 (30/12/2026)
+- "Winee On" e "Winee Off" passam por uma segunda conferência no próprio aparelho: o mesmo trecho é ouvido de novo com vocabulário livre, e só vale se ainda soar como o comando. Palavras parecidas ditas em uma conversa deixam de ligar o microfone.
+- "Para": no celular, quando alguém fala por cima dela, ela faz uma pausa curta para ouvir e continua de onde estava se não era com ela. "Winee, para" também é reconhecido.
+- Quando a voz sai em outro aparelho, o "para" usa o som direto do microfone, sem filtro de eco.
+- Reconhecimento de voz: depois de ouvir cinco frases de uma pessoa, a Winee diz quem falou. O modelo roda no celular, e as vozes ficam só nele. Serve para personalizar, não como segurança.
+
 ## Cérebro 0.5.0 e aplicativo 0.5.0 (29/12/2026)
 - No aplicativo das outras pessoas: notas, alarmes, timers e lembretes por voz ou por escrito. Eles ficam no celular da pessoa e tocam com o aplicativo fechado e longe do Cérebro. Um botão mostra e apaga o que está marcado.
 - "Winee Ative" e "Winee Desative" ligam e desligam o microfone do aplicativo, enquanto ele está aberto. São diferentes de "Winee On" e "Winee Off" para um aparelho não mexer no outro. Com o microfone desligado, o som das frases vai só até o Cérebro, na mesma rede, que procura o comando sem mandar nada à internet.

@@ -6,7 +6,12 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 |---|---|
 | Ligação PC e celular (pareamento, sincronização, ordens) | 50 verificações, nenhuma falha |
 | "Winee On" e "Winee Off" no celular | 9 de 9 na primeira rodada; em outra rodada, 1 "Winee On" em 5 não foi ouvido |
-| "Para!" enquanto ela fala, no celular | 4 de 4, dito até duas vezes |
+| Conversa comum ativando "Winee On" (30/12/2026) | Em 5071 trechos de fala brasileira gravada: 9 ativações com a regra antiga, nenhuma com a nova. No A32, pelo ar: 18 reproduções desses trechos, nenhuma ativação |
+| Comandos certos com a regra nova | 59 de 61 em gravações; com som de sala simulado, 169 de 181 |
+| "Para!" enquanto ela fala, no celular (27/12/2026) | 4 de 4, dito até duas vezes |
+| "Para!" por cima da voz dela, no alto-falante do celular (30/12/2026) | Cerca de 4 em 10 na primeira tentativa |
+| "Para" e "Winee, para" no A32 com ela falando em outro aparelho | Som direto: 5 de 5. Pelo ar: 7 de 10 |
+| Quem falou, com frases gravadas, no A32 | Uma voz ensinada e outra desconhecida: 42 de 42 certas, em 1 a 2 segundos. Os limites foram ajustados com essas mesmas vozes, e nenhuma foi ao vivo |
 | "Parar" ou "Pode parar" | 1 de 3 |
 | Ela dizer "para" numa história e se interromper | Não aconteceu, em cerca de 15 vezes |
 | Aplicativo derrubado de propósito | Voltou sozinho em 5 segundos, ouvindo |
@@ -31,6 +36,8 @@ Medidos em 27/12/2026, no Galaxy A32 real e no PC. Boa parte da fala dos testes 
 - O envio por Bluetooth ainda não foi feito entre dois celulares reais. Alguns modelos recusam aplicativos por Bluetooth.
 - A Winee do notebook ainda não foi instalada em um notebook real.
 - "Para!" funciona melhor que "parar" e às vezes precisa ser repetido.
+- "Para!" por cima da voz dela continua sendo o ponto fraco: com um só microfone ao lado do alto-falante, a voz dela cobre a da pessoa. O botão Parar é o caminho garantido.
+- O reconhecimento de voz e a nova regra do "Winee On" no PC ainda não foram usados no dia a dia.
 - O "para" do PC passou em testes com som simulado; ainda falta o uso real.
 - Com caixa de som alta no PC, ela pode se interromper sozinha de vez em quando. Com fone, o eco quase não existe.
 - Sem internet, a conversa não funciona. Só os comandos locais respondem.

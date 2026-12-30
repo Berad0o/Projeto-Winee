@@ -30,6 +30,26 @@ final class Echo {
     /** The track was emptied: its positions start again. */
     synchronized void flushed() { written = 0; at = -1; java.util.Arrays.fill(ring, (short) 0); }
 
+    /** Where in the track the speaker is at this moment; -1 if unknown. */
+    synchronized long now(AudioTrack track) {
+        if (!track.getTimestamp(outTs)) return -1;
+        return Math.min(written, outTs.framePosition + (System.nanoTime() - outTs.nanoTime) * 24 / 1_000_000);
+    }
+
+    synchronized long written() { return written; }
+
+    /** What was handed over from there on, once more. */
+    synchronized byte[] again(long from, long to) {
+        from = Math.max(Math.max(0, from), to - RING / 4);
+        byte[] b = new byte[(int) Math.max(0, to - from) * 2];
+        for (int i = 0; i < b.length / 2; i++) {
+            short v = ring[(int) ((from + i) % RING)];
+            b[2 * i] = (byte) v;
+            b[2 * i + 1] = (byte) (v >> 8);
+        }
+        return b;
+    }
+
     /** What was coming out of the speaker, at 16 kHz, from a position in the track. */
     synchronized short[] reference(double from, int n) {
         short[] r = new short[n];

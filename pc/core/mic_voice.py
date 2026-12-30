@@ -13,11 +13,17 @@ HOW
     own level, and only a SHORT utterance is recognised at all. It must be the
     phrase and nothing else: "Winee ontem..." or a sentence that contains the name
     is not a command.
+
+TWICE
+    That recogniser knows only the phrase, so whatever is alike becomes it. What it
+    takes for a command is heard again with the whole language to choose from
+    (sounds_like), as smart speakers do. Same rule as the phone's Wake.java.
 """
 from __future__ import annotations
 
 import json
 import queue
+import re
 import sys
 import threading
 from collections import deque
@@ -41,6 +47,17 @@ _MIN_LEVEL = 90.0    # int16 RMS below this is never a voice
 _RATIO = 1.8         # how far above the room a voice has to be
 _CONF = 0.6
 _MAX_UNK = 0.3       # a breath or a click beside the phrase, not another word
+
+
+# "Winee" comes out as we knew, when you, why me...
+_SOUNDS = {
+    "on": re.compile(r"(why|whiny|while|windy|y|we|when)( \S+){0,2} (on|own|one|home|neon|leone?)|(we|when|for) (you|knew|know)"),
+    "off": re.compile(r"(why|whiny|while|windy|y|we|we've|when)( \S+){0,2} (off|of)"),
+}
+
+
+def sounds_like(text: str, word: str) -> bool:
+    return bool(_SOUNDS[word].fullmatch(text.strip()))
 
 
 def is_ready() -> bool:
@@ -72,6 +89,7 @@ class MicVoiceDetector:
         self._running = False
         self._model = None
         self._vosk = None
+        self._free = None
         self._clear()
 
     @property
@@ -199,4 +217,22 @@ class MicVoiceDetector:
             words += json.loads(rec.Result()).get("result", [])
         words += json.loads(rec.FinalResult()).get("result", [])
         self.last_words = words
-        return command_in(words)
+        word = command_in(words)
+        return word if word and self._sure(pcm, word) else ""
+
+    def _sure(self, pcm, word: str) -> bool:
+        """The second look, free to hear anything."""
+        if self._free is None:
+            self._free = self._vosk.KaldiRecognizer(self._model, SAMPLE_RATE)
+            self._free.SetMaxAlternatives(3)
+        else:
+            self._free.Reset()
+        found = []
+        data = b"\0\0" * (SAMPLE_RATE // 5) + pcm.astype("int16").tobytes() + b"\0\0" * (SAMPLE_RATE // 2)
+        if self._free.AcceptWaveform(data):
+            found += json.loads(self._free.Result()).get("alternatives", [])
+        found += json.loads(self._free.FinalResult()).get("alternatives", [])
+        texts = [a.get("text", "") for a in found]
+        yes = any(sounds_like(t, word) for t in texts)
+        self._logger(f"Winee {word}: {'confirmed' if yes else 'dropped'} {texts}")
+        return yes

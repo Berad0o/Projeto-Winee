@@ -63,6 +63,13 @@ final class Ears {
         }
     }
 
+    /** How loud the room is by itself, lately. */
+    double room() {
+        double[] sorted = Arrays.copyOf(room, Math.min(count, room.length));
+        Arrays.sort(sorted);
+        return sorted.length == 0 ? 100 : sorted[sorted.length / 5];
+    }
+
     /** What was kept, oldest first, ending with the block just heard. */
     List<short[]> take() {
         List<short[]> all = new ArrayList<>(held);

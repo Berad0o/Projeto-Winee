@@ -39,6 +39,10 @@ $voz = @(Get-ChildItem $claude -Directory | ForEach-Object { Join-Path $_.FullNa
 if (-not $voz) { throw 'Não achei o modelo de voz na pasta da Winee do PC' }
 Copy-Item $voz[0] "$out\pkg\assets\modelo" -Recurse
 Copy-Item (Join-Path (Split-Path $voz[0]) 'vosk-model-small-pt-0.3') "$out\pkg\assets\modelo-pt" -Recurse
+# Quem está falando (Voices.java): a biblioteca sherpa-onnx e o modelo, só para celulares de 64 bits
+Copy-Item "$fer\libs\sherpa\jni\arm64-v8a\*.so" "$out\pkg\lib\arm64-v8a"
+New-Item -ItemType Directory "$out\pkg\assets\modelo-voz" -Force | Out-Null
+Copy-Item "$fer\libs\sherpa\voz.onnx" "$out\pkg\assets\modelo-voz"
 # O aplicativo dos outros celulares vai junto, para o Cérebro passar por Bluetooth. Monte aquele antes deste.
 $outro = @("$claude\Winee Celular\Winee-Celular.apk", "$claude\aplicativo\Winee-Celular.apk") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($outro) { Copy-Item $outro "$out\pkg\assets\Winee-Celular.apk" } else { 'Aviso: sem o Winee-Celular.apk, este Cérebro não instala a Winee em outros celulares.' }

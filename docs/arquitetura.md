@@ -18,8 +18,9 @@ O celular é o centro: ele espera conexões na rede de casa (porta TCP 47631), e
 |---|---|
 | `BrainService` | O serviço sempre ligado: junta escuta, conversa, fala e ligação |
 | `MainActivity` | A tela: estado, microfone, pareamento e notas |
-| `Wake` | Reconhece "Winee On" e "Winee Off" sem internet |
-| `StopWord` | Reconhece "para" enquanto ela fala |
+| `Wake` | Reconhece "Winee On" e "Winee Off" sem internet, em duas etapas: um vocabulário mínimo percebe, um livre confirma |
+| `StopWord` | Reconhece "para" enquanto ela fala e faz a pausa curta quando alguém fala por cima |
+| `Voices` | Aprende vozes e diz quem falou, sem internet (sherpa-onnx) |
 | `Echo` | Tira do microfone a voz da própria Winee |
 | `Ears` | Separa frases do ruído e decide se a frase é do celular ou do PC |
 | `Live` | A conversa com a Gemini Live API |
@@ -58,4 +59,4 @@ O celular é o centro: ele espera conexões na rede de casa (porta TCP 47631), e
 - **Atualização por Bluetooth:** o aplicativo confere o nome, a versão e a assinatura antes de oferecer ao Android, e a pessoa confirma nos dois.
 - **Painel web:** fechado por padrão. Abre só a pedido, só na rede de casa e com limite de tentativas.
 - **Chaves e memórias:** ficam apenas nos aparelhos, fora deste repositório.
-- **Limite conhecido:** a Winee não reconhece *quem* fala. Quem estiver perto do microfone ligado pode dar ordens.
+- **Limite conhecido:** a Winee pode dizer quem falou, mas isso não é uma tranca: uma gravação pode enganá-la. Quem estiver perto do microfone ligado ainda pode dar ordens.

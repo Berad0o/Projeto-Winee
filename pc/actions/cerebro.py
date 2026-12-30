@@ -8,7 +8,7 @@ from __future__ import annotations
 from core import outcome
 
 _NAME = "cerebro"
-_ASKS = ("lista", "agenda", "resumo_do_dia", "modo", "sobre_voce")
+_ASKS = ("lista", "agenda", "resumo_do_dia", "modo", "sobre_voce", "quem_fala")
 _FIELDS = ("action", "lista", "itens", "dia", "dias", "qual", "estado", "inicio", "fim")
 
 
@@ -26,6 +26,12 @@ def cerebro(parameters: dict, player=None, **_ctx) -> str:
             return about.status() + "\n" + ("CÉREBRO: o celular está desconectado agora" if away else link.ask(ask, {}, timeout=30))
         if away:
             return outcome.failed(_NAME, "the phone (Cérebro) is not connected, and this is done there")
+        if ask == "quem_fala":
+            sound = link.last_sentence()
+            if not sound:
+                return outcome.failed(_NAME, "no sentence was heard by this computer's microphone just now")
+            import base64
+            return link.ask(ask, {"som": base64.b64encode(sound).decode()}, timeout=20)
         return link.ask(ask, {k: str(params[k]) for k in _FIELDS if params.get(k) not in (None, "")}, timeout=30)
     except Exception as e:
         return outcome.failed(_NAME, f"{type(e).__name__}: {e}"[:160])
@@ -40,7 +46,9 @@ TOOL = {
         "asks for a summary. pedido=modo: turns 'modo noturno' or 'modo fúria' on or off, on both devices, or sets the "
         "hours at which night mode comes and goes by itself every day ('modo noturno automático da meia-noite às 8'). "
         "pedido=sobre_voce: how you yourself are now: versions, modes, microphones, today's usage in %, what is connected "
-        "and working. Always call it when asked about yourself, your version, your limit or whether something of yours works."
+        "and working. Always call it when asked about yourself, your version, your limit or whether something of yours works. "
+        "pedido=quem_fala: recognises by the voice who said the last sentence ('quem sou eu?', 'quem está falando?'), or when "
+        "the answer depends on the person; never guess it. A voice is taught on the phone: 'aprende a minha voz', said there."
     ),
     "parameters": {
         "type": "OBJECT",

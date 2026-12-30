@@ -53,6 +53,9 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
     volatile Profiles profiles;
     volatile Guests guests;
     volatile Usage usage;
+    Voices voices;
+    private final ArrayDeque<short[]> sentence = new ArrayDeque<>();     // the last one said to her here, for Voices
+    private long sentences;
     private final long since = System.currentTimeMillis();
     private volatile String speech = "";                 // where the Portuguese recogniser's files are
     private Wake wake;
@@ -130,6 +133,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         link = new Link(store);
         link.host = this;
         link.onPeers = () -> { watchPeers(); link.tellAll(route(false)); if (live == null && state != State.STARTING) set(rest()); changed(); };
+        voices = new Voices(this);
         profiles = new Profiles(store, getSharedPreferences("perfis", MODE_PRIVATE));
         link.guests = guests = new Guests(this, store, profiles);
         link.start();
@@ -150,7 +154,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                 wake = new Wake(path, this);
                 english = path;
                 speech = pt;
-                stopWord = new StopWord(pt, echo, this::heardStop);
+                stopWord = new StopWord(pt, echo, this::heardStop, floor);
                 new Thread(this::listen, "Mic").start();
                 set(rest());
                 if (android.os.SystemClock.elapsedRealtime() < 5 * 60_000) announce("Cérebro iniciado.");   // the phone itself was turned on
@@ -480,7 +484,7 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     Switch switcher(java.util.function.Consumer<Boolean> said) { return speech.isEmpty() || english.isEmpty() ? null : new Switch(english, speech, said); }
 
-    StopWord stopWord(Echo e, Runnable onStop) { return speech.isEmpty() ? null : new StopWord(speech, e, onStop); }
+    StopWord stopWord(Echo e, Runnable onStop) { return speech.isEmpty() ? null : new StopWord(speech, e, onStop, null); }
 
     String version() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
@@ -489,11 +493,17 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     @Override public String command(String name, JSONObject args) {
         String value = args.optString("value");
-        if (!name.equals("estado")) acted();
+        if (!name.matches("estado|quem_fala")) acted();
         try {
             switch (name) {
                 case "estado": return hears() ? "on" : "off";
                 case "sobre_voce": return tools.about();
+                case "quem_fala": {                        // the last sentence heard at that computer
+                    byte[] pcm = android.util.Base64.decode(args.optString("som"), 0);
+                    short[] s = new short[Math.min(pcm.length / 2, 160_000)];
+                    java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s);
+                    return voices.who(s);
+                }
                 case "uso": return usage.forOwner(profiles).toString();
                 case "ouvi_para":                          // heard at the PC while this phone spoke
                     StopWord mine = stopWord;
@@ -519,7 +529,34 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         } catch (Exception e) { return "status=failed reason=\"" + e.getMessage() + "\""; }
     }
 
+    private volatile boolean holding;                    // she stopped in the middle to hear who spoke over her
+    private volatile long heldAt, heldFrom;
+
+    private final StopWord.Floor floor = new StopWord.Floor() {
+        @Override public boolean hold() {
+            long now = System.currentTimeMillis();
+            AudioTrack t = track;
+            // Heard at a computer too, only half of her would fall silent.
+            if (t == null || now > playEnd || speaksOn("pc") || playFor == null && !speaksOn("cerebro")) return false;
+            long from = echo.now(t);
+            if (from < 0) return false;
+            // Not paused: that sets the speaker's clock back, and her echo is no longer found by it.
+            t.setVolume(0);
+            heldFrom = from;
+            heldAt = now;
+            holding = true;
+            out.add(NOTHING);                              // the speaker's thread may be waiting for more
+            return true;
+        }
+        @Override public void go() {
+            if (!holding) return;
+            playEnd += 400;                                // the piece that went by unheard is said again
+            holding = false;
+        }
+    };
+
     private void silence() {
+        holding = false;
         out.clear();
         playEnd = 0;
         flush = true;
@@ -609,6 +646,11 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
 
     private void block(short[] b, double at) {
         long now = System.currentTimeMillis();
+        if (holding) {                                     // what is left to say is as long as before
+            at = -1;
+            playEnd = Math.max(playEnd, now) + b.length / 16;
+            if (now - heldAt > 3000) floor.go();
+        }
         // Heard from the PC's speakers it comes a little later than from ours.
         boolean ours = now < playEnd + (speaksOn("pc") ? TAIL + 600 : TAIL);
         boolean here = !elsewhere(), open = here && !muted();
@@ -616,13 +658,15 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         if (ours) {
             ears.reset();
             // Always, like "Winee On": with this microphone off, with only the PC listening, and wherever she is heard.
-            if (stop != null && now < playEnd + 300) stop.mic(b, echo.reference(at, b.length), speaksOn("pc") ? 10 : 5);
+            if (stop != null && now < playEnd + 300) stop.room(ears.room());
+            if (stop != null && now < playEnd + 300 && playFor == null && !speaksOn("cerebro")) stop.aside(b);
+            else if (stop != null && now < playEnd + 300) stop.mic(b, echo.reference(at, b.length), speaksOn("pc") ? 10 : 5, at >= 0);
             else if (stop != null) stop.finished();
             return;
         }
         boolean there = false;
         for (Link.Peer p : link.connected()) there |= p.speaking;
-        if (stop != null) { if (there) stop.mic(b, new short[b.length], 0); else stop.finished(); }
+        if (stop != null) { if (there) stop.aside(b); else stop.finished(); }
         if (here) synchronized (session) {
             if (wake.feed(b)) {
                 fed += b.length;
@@ -644,6 +688,11 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         if (v == Ears.Verdict.HOLD) return;
         java.util.List<short[]> sound = ears.take();
         if (v == Ears.Verdict.THEIRS) return;
+        if (v != Ears.Verdict.ROOM) synchronized (sentence) {
+            if (v == Ears.Verdict.START) { sentence.clear(); sentences++; }
+            for (short[] s : sound) sentence.addLast(s);
+            while (sentence.size() > 100) sentence.removeFirst();
+        }
         if (v != Ears.Verdict.ROOM) {
             lastActivity = now;
             for (Link.Peer p : link.connected()) if (p.told) hush(p, now + 6000);
@@ -760,6 +809,21 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
             } catch (Exception e) { Log.add("PIN: " + e.getMessage()); }
         });
     }
+
+    private long sentenceNow() { synchronized (sentence) { return sentences; } }
+
+    private short[] sentence() {
+        synchronized (sentence) {
+            short[] all = new short[sentence.size() * BLOCK];
+            int i = 0;
+            for (short[] s : sentence) { System.arraycopy(s, 0, all, i, s.length); i += s.length; }
+            return all;
+        }
+    }
+
+    String who() throws org.json.JSONException { return voices.who(sentence()); }
+
+    String learnVoice(String action, String name) throws org.json.JSONException { return voices.learn(action, name, sentence(), sentenceNow()); }
 
     void type(String text) { work.execute(() -> startSession(-1, text)); }
 
@@ -1008,17 +1072,14 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
                 byte[] b = next != null ? next : out.take();
                 next = null;
                 empty();
+                whileHeld();
                 for (int i = 0; i < b.length && !flush; i += 960) {      // 20 ms at a time: a stop is a stop
-                    int n = Math.min(960, b.length - i);
-                    echo.played(b, i, n);
-                    track.write(b, i, n);
+                    put(b, i, Math.min(960, b.length - i));
                 }
                 if (empty()) continue;
                 next = out.poll(120, java.util.concurrent.TimeUnit.MILLISECONDS);
                 if (next == null) {                        // push the last piece out of the buffer
-                    byte[] quiet = new byte[rate / 5];
-                    echo.played(quiet, 0, quiet.length);
-                    track.write(quiet, 0, quiet.length);
+                    put(new byte[rate / 5], 0, rate / 5);
                 }
             }
         } catch (InterruptedException ignored) {
@@ -1027,12 +1088,32 @@ public class BrainService extends Service implements Wake.Listener, Link.Host {
         }
     }
 
+    private void put(byte[] b, int from, int n) {
+        whileHeld();
+        if (n == 0 || flush) return;
+        echo.played(b, from, n);
+        track.write(b, from, n);
+    }
+
+    /** Silence for as long as she is held; then from the syllable at which it began. */
+    private void whileHeld() {
+        if (!holding) return;
+        long upTo = echo.written(), from = heldFrom;
+        byte[] quiet = new byte[960];
+        while (holding && running && !flush) { echo.played(quiet, 0, 960); track.write(quiet, 0, 960); }
+        if (flush) return;                                 // told to stop: empty() gives the volume back
+        track.setVolume(1);
+        byte[] b = echo.again(from, upTo);
+        for (int i = 0; i < b.length && !flush; i += 960) { int n = Math.min(960, b.length - i); echo.played(b, i, n); track.write(b, i, n); }
+    }
+
     /** Throws away what the speaker still holds, if it was told to stop. */
     private boolean empty() {
         if (!flush) return false;
         flush = false;
         track.pause();
         track.flush();
+        track.setVolume(1);
         echo.flushed();
         track.play();
         return true;

@@ -89,7 +89,7 @@ def _read_full_config() -> dict:
 APP_VERSION  = "MARK LVIII"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 # Winee's own count, shown in the header. Raise it with every change made to the app.
-PC_VERSION   = "0.1.13"
+PC_VERSION   = "0.1.14"
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
 _MIN_W,     _MIN_H     = 820, 580

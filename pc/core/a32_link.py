@@ -432,6 +432,10 @@ class A32Link:
         finally:
             self._asked.pop(n, None)
 
+    def last_sentence(self) -> bytes:
+        """16 kHz int16: what was last said to this computer, for the phone to tell whose voice it is."""
+        return self._tell("brain_sentence") or b""
+
     def speaking(self, on: bool) -> None:
         """This side began or ended speaking aloud. Never blocks."""
         self._extra.put({"t": "speaking", "on": bool(on)})

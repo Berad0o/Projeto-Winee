@@ -35,6 +35,7 @@ for _stream in ("stdout", "stderr"):
 # ─────────────────────────────────────────────────────────────────────────────
 
 import asyncio
+from collections import deque
 import re
 import threading
 import time
@@ -134,6 +135,11 @@ CHUNK_SIZE          = 1024
 # the bars still move for a quiet talker — language- and device-independent.
 _LEVEL_FLOOR = 60.0
 _LEVEL_FULL  = 2600.0
+
+
+def _block_level(block) -> float:
+    """RMS of a microphone block, in int16 units."""
+    return float(np.sqrt(np.mean(block.astype(np.float32) ** 2)))
 
 
 def _pcm_level(samples) -> float:
@@ -625,6 +631,7 @@ class JarvisLive:
         self._room, self._voice_at = [], 0.0  # recent mic levels, and when a voice last rose above them
         self._own_heard = []                  # while she speaks: does this microphone hear her?
         self._voice_told = 0.0
+        self._said = deque(maxlen=160)        # the last ten seconds sent with the microphone open: (loud, sound)
         self._mic_was_off, self._on_at = True, 0.0  # when the microphone was last turned on
         self._announce            = True    # say the next (re)connection in the log
         self._pending_vision       = None    # (img_bytes, mime_type, question, angle) to inject after tool response
@@ -2080,10 +2087,10 @@ class JarvisLive:
                 #
                 # Only "para" is listened for, on this computer, always: with the
                 # microphone muted too, like "Winee On".
-                self._stop_word.feed_mic(indata)
+                self._stop_word.feed_mic(indata, alone=not self._own_voice_in_room())
                 return
             if self._a32_talking:           # she may be speaking on the phone
-                self._stop_word.feed_mic(indata)
+                self._stop_word.feed_mic(indata, alone=True)
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.
@@ -2134,8 +2141,11 @@ class JarvisLive:
                     {"data": bytes(indata.nbytes), "mime_type": "audio/pcm"}
                 )
                 return
+            if muted:
+                self._said.clear()
             if not muted and not self._phone_active:
                 data = indata.tobytes()
+                self._said.append((_block_level(indata) > max(150.0, 2 * sorted(self._room)[len(self._room) // 3]), data))
                 loop.call_soon_threadsafe(
                     self.out_queue.put_nowait,
                     {"data": data, "mime_type": "audio/pcm"}
@@ -2808,7 +2818,7 @@ class JarvisLive:
 
     def _note_voice(self, block) -> None:
         """Remember when a voice rose above the room, for brain_claims()."""
-        level = float(np.sqrt(np.mean(block.astype(np.float32) ** 2)))
+        level = _block_level(block)
         self._room.append(level)
         del self._room[:-120]
         floor = sorted(self._room)[len(self._room) // 3]
@@ -2845,6 +2855,21 @@ class JarvisLive:
         on = (on and not self.ui.muted and self.session is not None and self._awake
               and not (self._ptt_enabled and not self._ptt_held) and not inputlock.held())
         return {"on": on, "age": round(time.monotonic() - self._on_at, 1), "speaking": speaking}
+
+    def brain_sentence(self) -> bytes:
+        """The last sentence heard here: back from the last loud block to a second of quiet."""
+        said = list(self._said)
+        end = max((i for i, (loud, _b) in enumerate(said) if loud), default=None)
+        if end is None:
+            return b""
+        start, quiet = end, 0
+        for i in range(end, -1, -1):
+            quiet = 0 if said[i][0] else quiet + 1
+            if quiet >= 16:
+                break
+            if said[i][0]:
+                start = i
+        return b"".join(b for _l, b in said[max(0, start - 3):end + 4])
 
     def brain_status(self) -> None:
         modes = " + ".join(m for m, on in (("NOTURNO", self._a32.night), ("FÚRIA", self._a32.fury)) if on)

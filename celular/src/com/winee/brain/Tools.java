@@ -83,6 +83,12 @@ final class Tools {
         out.put(fn("sobre_voce", "Como você mesma está agora: versão no celular, no PC e nos outros celulares, modos e horário "
                 + "automático, microfones, por onde sai a voz, uso de hoje, quem está conectado e o que está funcionando. Chame sempre que "
                 + "perguntarem algo sobre você, sua versão, seu limite de uso ou se algo seu funciona; nunca responda isso de memória."));
+        out.put(fn("quem_fala", "Reconhece pela voz quem disse a última frase, entre as vozes ensinadas. Para 'quem sou eu?', 'quem está falando?' e "
+                + "quando a resposta depender da pessoa."));
+        out.put(fn("aprender_voz", "Ensina a voz de uma pessoa, para reconhecê-la depois: 'aprende a minha voz', 'aprende a voz da Ana', 'esquece a voz do João', "
+                        + "'quais vozes você conhece?'. Só com a própria pessoa falando e concordando. Siga o que cada resultado disser.",
+                "acao", "comecar | proxima (a pessoa acabou de repetir a frase) | esquecer | listar",
+                "nome", "comecar e esquecer: o nome da pessoa"));
         out.put(fn("ligar_computador", "Liga um computador desligado, pela rede. Só envia o sinal: diga que "
                 + "enviou, nunca que ligou.", "device", String.join(" | ", computers()) + "; vazio para o PC"));
         // What two computers offer is declared once, with a field that says which: twice would cost twice, every turn.
@@ -176,6 +182,8 @@ final class Tools {
                 case "lista": return Day.list(store, a.optString("action", "ver"), a.optString("lista"), a.optString("itens"));
                 case "modo": return ((BrainService) link.host).modes.tool(a);
                 case "celular_bluetooth": return Near.run((BrainService) link.host, a.optString("action", "procurar"), a.optString("celular"));
+                case "quem_fala": return ((BrainService) link.host).who();
+                case "aprender_voz": return ((BrainService) link.host).learnVoice(a.optString("acao"), a.optString("nome"));
                 case "sobre_voce": return about();
                 case "resumo_do_dia": return summary();
                 case "volume_celular": {
@@ -220,7 +228,7 @@ final class Tools {
 
     /** What she must know of herself without asking. */
     static final String HOW = "“Winee On” e “Winee Off” ligam e desligam o microfone. “Para” ou “parar”, dito enquanto você fala, faz "
-            + "você se calar na hora e voltar a ouvir, mesmo com o microfone desligado; quem cuida disso é o aplicativo. ";
+            + "você se calar e voltar a ouvir, mesmo com o microfone desligado; “Winee, para” funciona melhor ainda. Quem cuida disso é o aplicativo. ";
 
     /** What is really so at this moment, of every part of her. */
     String about() {
@@ -346,6 +354,7 @@ final class Tools {
         }
         b.append(store.digest(8000, 1500));
         BrainService s = (BrainService) link.host;
+        if (s != null) b.append(s.voices.prompt());
         if (s != null) b.append("\nSOBRE VOCÊ MESMA\nVocê é a Winee Cérebro, versão ").append(s.version()).append(", neste celular; as versões dos computadores são outras. ")
                 .append(Modes.WHAT).append("Agora: ").append(s.modes.describe()).append(". ").append(HOW)
                 .append("Para o que pode mudar (versões, uso, microfones, conexões, se algo funciona), chame sobre_voce.\n").append(s.modes.prompt());

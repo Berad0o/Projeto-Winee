@@ -42,6 +42,8 @@ O aplicativo é montado por script, sem Android Studio. O `construir.ps1` espera
 | `sdk\platform-tools\platform-tools` | ADB |
 | `libs\Java-WebSocket-1.6.1.jar`, `libs\slf4j-api-2.0.20.jar` | WebSocket e registro |
 | `libs\vosk`, `libs\jna` | Os pacotes AAR do Vosk e do JNA, extraídos |
+| `libs\sherpa\jni\arm64-v8a\libsherpa-onnx-jni.so` | Do pacote AAR do [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases) |
+| `libs\sherpa\voz.onnx` | O `wespeaker_en_voxceleb_resnet34_LM.onnx`, dos [modelos de reconhecimento de voz](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models), renomeado |
 
 Com o celular no cabo e a depuração USB ligada, na pasta `celular/`:
 
